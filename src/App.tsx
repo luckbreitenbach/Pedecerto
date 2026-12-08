@@ -1,8 +1,18 @@
+import { lazy } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/AppLayout'
 import { HomePage } from './pages/HomePage'
-import { PadariaPage } from './pages/PadariaPage'
-import { TesteCalculoPage } from './pages/TesteCalculoPage'
+
+const PadariaPage = lazy(() =>
+  import('./pages/PadariaPage').then(({ PadariaPage }) => ({
+    default: PadariaPage,
+  })),
+)
+const TesteCalculoPage = lazy(() =>
+  import('./pages/TesteCalculoPage').then(({ TesteCalculoPage }) => ({
+    default: TesteCalculoPage,
+  })),
+)
 
 export default function App() {
   return (

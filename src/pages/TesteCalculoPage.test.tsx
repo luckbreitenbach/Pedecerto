@@ -6,7 +6,7 @@ import App from '../App'
 afterEach(cleanup)
 
 describe('rota de teste do cálculo', () => {
-  it('usa dados fictícios e mostra o resultado calculado sem acessar uma padaria real', () => {
+  it('usa dados fictícios e mostra o resultado calculado sem acessar uma padaria real', async () => {
     render(
       <MemoryRouter initialEntries={['/teste']}>
         <App />
@@ -14,7 +14,7 @@ describe('rota de teste do cálculo', () => {
     )
 
     expect(
-      screen.getByRole('heading', { name: 'Padaria Fantasia' }),
+      await screen.findByRole('heading', { name: 'Padaria Fantasia' }),
     ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Testar cálculo' }))
 
@@ -25,13 +25,14 @@ describe('rota de teste do cálculo', () => {
     expect(screen.getByText(/Total: R\$\s*882,00/)).toBeTruthy()
   })
 
-  it('mostra erro para valores inválidos sem apresentar resultado', () => {
+  it('mostra erro para valores inválidos sem apresentar resultado', async () => {
     render(
       <MemoryRouter initialEntries={['/teste']}>
         <App />
       </MemoryRouter>,
     )
 
+    await screen.findByRole('heading', { name: 'Padaria Fantasia' })
     fireEvent.change(screen.getByLabelText('Número de adultos'), {
       target: { value: '0' },
     })

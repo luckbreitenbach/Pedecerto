@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import {
   calcular,
   type ProdutoCalculo,
   type RegraConsumo,
   type ResultadoCalculo,
 } from '../lib/calculo'
+import { formatarMoeda, formatarQuantidade } from '../lib/formatacao'
 
 const produtosTeste: ProdutoCalculo[] = [
   {
@@ -102,14 +102,6 @@ const regrasTeste: RegraTeste[] = [
 const tiposEvento = [...new Set(regrasTeste.map((regra) => regra.tipo_evento))]
 const classesCampo =
   'mt-2 min-h-12 w-full rounded-xl border border-slate-600 bg-[#0F172A] px-4 py-3 text-base text-slate-100 outline-none focus:border-[#38BDF8] focus:ring-2 focus:ring-[#38BDF8]/30'
-const formatarMoeda = new Intl.NumberFormat('pt-BR', {
-  style: 'currency',
-  currency: 'BRL',
-})
-const formatarQuantidade = new Intl.NumberFormat('pt-BR', {
-  maximumFractionDigits: 2,
-})
-
 export function TesteCalculoPage() {
   const [tipoEvento, setTipoEvento] = useState(tiposEvento[0])
   const [duracaoHoras, setDuracaoHoras] = useState('3')
@@ -165,13 +157,6 @@ export function TesteCalculoPage() {
 
   return (
     <section className="mx-auto max-w-2xl">
-      <Link
-        to="/"
-        className="inline-flex min-h-11 items-center text-sm font-semibold text-[#38BDF8] hover:underline"
-      >
-        ← Início
-      </Link>
-
       <header className="mb-6 mt-6">
         <p className="text-sm font-semibold uppercase tracking-wide text-[#38BDF8]">
           Ambiente de teste · dados fictícios
@@ -356,10 +341,10 @@ export function TesteCalculoPage() {
                       {produto.nome}
                     </th>
                     <td className="py-3 pr-4 text-right">
-                      {formatarQuantidade.format(quantidade)}
+                      {formatarQuantidade(quantidade)}
                     </td>
                     <td className="py-3 text-right">
-                      {formatarMoeda.format(subtotal)}
+                      {formatarMoeda(subtotal)}
                     </td>
                   </tr>
                 ))}
@@ -367,7 +352,7 @@ export function TesteCalculoPage() {
             </table>
           </div>
           <p className="mt-5 border-t border-slate-700 pt-4 text-right text-lg font-bold">
-            Total: {formatarMoeda.format(resultado.total)}
+            Total: {formatarMoeda(resultado.total)}
           </p>
         </section>
       )}

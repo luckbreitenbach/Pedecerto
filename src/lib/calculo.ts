@@ -62,10 +62,23 @@ export function ajustarQuantidade(
   return recalcularTotais(
     resultado.itens.map((item) =>
       item.produto.id === produtoId
-        ? { ...item, quantidade: quantidadeLimitada }
+        ? {
+            ...item,
+            quantidade: normalizarQuantidade(
+              quantidadeLimitada,
+              item.produto.passo,
+            ),
+          }
         : item,
     ),
   )
+}
+
+function normalizarQuantidade(quantidade: number, passo: number): number {
+  if (!Number.isFinite(passo) || passo <= 0) return quantidade
+  const maximoDePassos = Math.floor(QUANTIDADE_MAXIMA / passo)
+  const passos = Math.min(maximoDePassos, Math.round(quantidade / passo))
+  return Number((passos * passo).toFixed(10))
 }
 
 export function calcular(

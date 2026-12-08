@@ -7,6 +7,7 @@ import {
 } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AppLayout } from '../components/AppLayout'
 import {
   buscarCatalogoPadaria,
   type PadariaCatalogo,
@@ -18,7 +19,11 @@ vi.mock('../lib/padarias', () => ({
 }))
 
 const mockBuscarCatalogo = vi.mocked(buscarCatalogoPadaria)
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 const catalogo: PadariaCatalogo = {
   padaria: {
@@ -71,7 +76,9 @@ function renderPadariaPage() {
   return render(
     <MemoryRouter initialEntries={['/pao-da-vila']}>
       <Routes>
-        <Route path="/:slug" element={<PadariaPage />} />
+        <Route element={<AppLayout />}>
+          <Route path="/:slug" element={<PadariaPage />} />
+        </Route>
       </Routes>
     </MemoryRouter>,
   )
@@ -91,6 +98,99 @@ describe('PadariaPage', () => {
     expect(screen.getAllByRole('option', { name: 'Aniversário' })).toHaveLength(1)
     expect(screen.getByRole('option', { name: 'Casamento' })).toBeTruthy()
     expect(mockBuscarCatalogo).toHaveBeenCalledWith('pao-da-vila')
+  })
+
+  it('provides page landmarks, a skip link, and one main heading', async () => {
+    mockBuscarCatalogo.mockResolvedValue(catalogo)
+    renderPadariaPage()
+
+    expect(screen.getByRole('link', { name: 'Pular para o conteúdo' })).toBeTruthy()
+    expect(screen.getByRole('navigation', { name: 'Navegação principal' })).toBeTruthy()
+    expect(screen.getByRole('main')).toBeTruthy()
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    expect(await screen.findByRole('heading', { name: 'Pão da Vila' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Ouvir esta tela em voz alta' })).toBeNull()
+  })
+
+  it('starts speech only on request and exposes pause, stop, and speed controls', async () => {
+    class UtteranceFalsa {
+      lang = ''
+      rate = 1
+      voice: SpeechSynthesisVoice | null = null
+      onstart: (() => void) | null = null
+      onpause: (() => void) | null = null
+      onresume: (() => void) | null = null
+      onend: (() => void) | null = null
+      onerror: (() => void) | null = null
+      readonly text: string
+
+      constructor(text: string) {
+        this.text = text
+      }
+    }
+
+    const sintetizador = {
+      speaking: false,
+      paused: false,
+      getVoices: () => [],
+      cancel: vi.fn(() => {
+        sintetizador.speaking = false
+        sintetizador.paused = false
+      }),
+      speak: vi.fn((utterance: UtteranceFalsa) => {
+        sintetizador.speaking = true
+        utterance.onstart?.()
+      }),
+      pause: vi.fn(() => {
+        sintetizador.paused = true
+      }),
+      resume: vi.fn(() => {
+        sintetizador.paused = false
+      }),
+    }
+    vi.stubGlobal('SpeechSynthesisUtterance', UtteranceFalsa)
+    vi.stubGlobal('speechSynthesis', sintetizador)
+    mockBuscarCatalogo.mockResolvedValue(catalogo)
+    renderPadariaPage()
+
+    await screen.findByRole('heading', { name: 'Pão da Vila' })
+    expect(sintetizador.speak).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Ouvir esta tela em voz alta' }),
+    )
+    expect(sintetizador.speak).toHaveBeenCalledTimes(1)
+    expect(sintetizador.speak.mock.calls[0][0].lang).toBe('pt-BR')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pausar leitura' }))
+    expect(sintetizador.pause).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar leitura' }))
+    expect(sintetizador.resume).toHaveBeenCalledOnce()
+
+    fireEvent.change(screen.getByLabelText('Velocidade da leitura'), {
+      target: { value: '0.75' },
+    })
+    expect(sintetizador.speak).toHaveBeenCalledTimes(2)
+    expect(sintetizador.speak.mock.calls[1][0].rate).toBe(0.75)
+    expect(window.localStorage.getItem('pedecerto-velocidade-leitura')).toBe(
+      '0.75',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Parar leitura' }))
+    expect(sintetizador.cancel).toHaveBeenCalled()
+  })
+
+  it('continues working when local storage is unavailable', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('Storage blocked', 'SecurityError')
+    })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage blocked', 'SecurityError')
+    })
+    mockBuscarCatalogo.mockResolvedValue(catalogo)
+    renderPadariaPage()
+
+    expect(await screen.findByRole('heading', { name: 'Pão da Vila' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Continuar' })).toBeTruthy()
   })
 
   it('shows loading and a friendly message when the bakery does not exist', async () => {
@@ -127,6 +227,12 @@ describe('PadariaPage', () => {
     expect(screen.getByText('Selecione o tipo de evento.')).toBeTruthy()
     expect(
       screen.getByText('Informe uma duração entre 1 e 12 horas.'),
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        'Erro de validação: Selecione o tipo de evento. Informe uma duração entre 1 e 12 horas.',
+        { selector: 'p[aria-live="polite"]' },
+      ),
     ).toBeTruthy()
 
     fireEvent.change(screen.getByLabelText('Tipo de evento'), {
@@ -212,6 +318,9 @@ describe('PadariaPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Calcular' }))
     expect(await screen.findByRole('heading', { name: 'Resumo do evento' })).toBeTruthy()
+    expect(document.activeElement).toBe(
+      screen.getByRole('heading', { name: 'Resumo do evento' }),
+    )
     expect(screen.getByText('Aniversário')).toBeTruthy()
     expect(screen.getByText('2', { selector: 'dd' })).toBeTruthy()
     expect(screen.getByText('3 horas')).toBeTruthy()
@@ -219,23 +328,46 @@ describe('PadariaPage', () => {
     expect(screen.getByRole('heading', { name: 'Salgados' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Coxinha' })).toBeTruthy()
     expect(
+      screen.getByRole('button', {
+        name: 'Aumentar quantidade de Coxinha, Salgados',
+      }).className,
+    ).toContain('min-h-11 min-w-11')
+    expect(screen.getByRole('list')).toBeTruthy()
+    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+    expect(
+      screen.getByText(/Resultado pronto: 1 item, total R\$\s195,00\./, {
+        selector: 'p[aria-live="polite"]',
+      }),
+    ).toBeTruthy()
+    expect(
       (screen.getByLabelText('Quantidade de Coxinha') as HTMLInputElement)
         .value,
     ).toBe('2.6')
     expect(screen.getByText('aprox. 26 porções')).toBeTruthy()
     expect(screen.getByText(/R\$\s75,00/)).toBeTruthy()
-    expect(screen.getAllByText(/R\$\s195,00/)).toHaveLength(2)
+    expect(
+      screen.getByText(/R\$\s195,00/, { selector: 'article p' }),
+    ).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Bolos e tortas' })).toBeNull()
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Aumentar quantidade de Coxinha' }),
+      screen.getByRole('button', {
+        name: 'Aumentar quantidade de Coxinha, Salgados',
+      }),
     )
     expect(
       (screen.getByLabelText('Quantidade de Coxinha') as HTMLInputElement)
         .value,
     ).toBe('2.7')
     expect(screen.getByText('Ajustado')).toBeTruthy()
-    expect(screen.getAllByText(/R\$\s202,50/)).toHaveLength(2)
+    expect(
+      screen.getByText(/Coxinha: subtotal R\$\s202,50\. Total geral R\$\s202,50\./, {
+        selector: 'p[aria-live="polite"]',
+      }),
+    ).toBeTruthy()
+    expect(
+      screen.getByText(/R\$\s202,50/, { selector: 'article p' }),
+    ).toBeTruthy()
 
     fireEvent.change(screen.getByLabelText('Quantidade de Coxinha'), {
       target: { value: '0' },
@@ -253,7 +385,9 @@ describe('PadariaPage', () => {
         .value,
     ).toBe('2.6')
     expect(screen.queryByText('Ajustado')).toBeNull()
-    expect(screen.getAllByText(/R\$\s195,00/)).toHaveLength(2)
+    expect(
+      screen.getByText(/R\$\s195,00/, { selector: 'article p' }),
+    ).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Refazer cálculo' }))
     expect(
@@ -262,6 +396,9 @@ describe('PadariaPage', () => {
     expect(
       (screen.getByLabelText('Duração em horas') as HTMLInputElement).value,
     ).toBe('3')
+    expect(document.activeElement).toBe(
+      screen.getByRole('heading', { name: 'Sobre o evento' }),
+    )
     expect(screen.getByRole('button', { name: 'Continuar' })).toBeTruthy()
   })
 })

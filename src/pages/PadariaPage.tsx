@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useParams } from 'react-router-dom'
 import {
   buscarCatalogoPadaria,
   type PadariaCatalogo,
@@ -13,6 +13,11 @@ import {
   type ResultadoCalculo,
 } from '../lib/calculo'
 import type { Categoria } from '../lib/database.types'
+import { formatarMoeda, formatarQuantidade } from '../lib/formatacao'
+import {
+  montarTextoLeitura,
+  type ResumoEventoLeitura,
+} from '../lib/leitura'
 
 type Estado =
   | { status: 'carregando' }
@@ -53,13 +58,42 @@ const formularioInicial: Formulario = {
 const classesCampo =
   'mt-2 min-h-12 w-full rounded-xl border border-slate-600 bg-[#0F172A] px-4 py-3 text-base text-slate-100 outline-none transition focus:border-[#38BDF8] focus:ring-2 focus:ring-[#38BDF8]/30'
 
-const formatadorMoeda = new Intl.NumberFormat('pt-BR', {
-  style: 'currency',
-  currency: 'BRL',
-})
-const formatadorQuantidade = new Intl.NumberFormat('pt-BR', {
-  maximumFractionDigits: 1,
-})
+const velocidadesLeitura = [
+  { valor: 0.75, rotulo: '0,75x' },
+  { valor: 1, rotulo: '1x' },
+  { valor: 1.25, rotulo: '1,25x' },
+  { valor: 1.5, rotulo: '1,5x' },
+] as const
+type VelocidadeLeitura = (typeof velocidadesLeitura)[number]['valor']
+const chaveVelocidadeLeitura = 'pedecerto-velocidade-leitura'
+
+function lerVelocidadeLeitura(): VelocidadeLeitura {
+  try {
+    const velocidadeSalva = Number(
+      window.localStorage.getItem(chaveVelocidadeLeitura),
+    )
+    return (
+      velocidadesLeitura.find(
+        (velocidade) => velocidade.valor === velocidadeSalva,
+      )?.valor ?? 1
+    )
+  } catch {
+    return 1
+  }
+}
+
+function detectarLeituraDisponivel(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.speechSynthesis?.speak === 'function' &&
+      typeof SpeechSynthesisUtterance !== 'undefined'
+    )
+  } catch {
+    return false
+  }
+}
+
 const categoriasResultado: { categoria: Categoria; nome: string }[] = [
   { categoria: 'salgado', nome: 'Salgados' },
   { categoria: 'doce', nome: 'Doces' },
@@ -129,6 +163,16 @@ function ConteudoPadaria({ slug }: { slug: string }) {
   const [formulario, setFormulario] = useState<Formulario>(formularioInicial)
   const [resultado, setResultado] = useState<ResultadoCalculo | null>(null)
   const [sugestao, setSugestao] = useState<ResultadoCalculo | null>(null)
+  const [anuncio, setAnuncio] = useState('')
+  const [leituraDisponivel] = useState(detectarLeituraDisponivel)
+  const [velocidadeLeitura, setVelocidadeLeitura] =
+    useState<VelocidadeLeitura>(lerVelocidadeLeitura)
+  const [leituraAtiva, setLeituraAtiva] = useState(false)
+  const [leituraPausada, setLeituraPausada] = useState(false)
+  const utteranceAtual = useRef<SpeechSynthesisUtterance | null>(null)
+  const textoLeituraAtual = useRef('')
+  const tituloResultadoRef = useRef<HTMLHeadingElement>(null)
+  const tituloFormularioRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
     let ativo = true
@@ -158,6 +202,42 @@ function ConteudoPadaria({ slug }: { slug: string }) {
       ativo = false
     }
   }, [slug])
+
+  const temResultado = resultado !== null
+  const telaAtual = temResultado ? 'resultado' : `etapa-${formulario.etapa}`
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        chaveVelocidadeLeitura,
+        String(velocidadeLeitura),
+      )
+    } catch {
+      // A leitura continua disponível mesmo quando o navegador bloqueia armazenamento.
+    }
+  }, [velocidadeLeitura])
+
+  useEffect(() => {
+    if (
+      leituraDisponivel &&
+      (window.speechSynthesis.speaking || window.speechSynthesis.paused)
+    ) {
+      window.speechSynthesis.cancel()
+      utteranceAtual.current = null
+    }
+    if (temResultado) {
+      tituloResultadoRef.current?.focus()
+    } else {
+      tituloFormularioRef.current?.focus()
+    }
+  }, [leituraDisponivel, telaAtual, temResultado])
+
+  useEffect(
+    () => () => {
+      if (leituraDisponivel) window.speechSynthesis.cancel()
+    },
+    [leituraDisponivel],
+  )
 
   const tiposEvento =
     estado.status === 'carregado'
@@ -192,27 +272,33 @@ function ConteudoPadaria({ slug }: { slug: string }) {
 
     if (Object.keys(erros).length > 0) {
       setFormulario((atual) => ({ ...atual, erros }))
+      setAnuncio(`Erro de validação: ${Object.values(erros).join(' ')}`)
       return
     }
 
+    pararLeitura()
     setFormulario((atual) => ({
       ...atual,
       etapa: (atual.etapa + 1) as Etapa,
       erros: {},
     }))
+    setAnuncio(`Etapa ${formulario.etapa + 1} de 3.`)
   }
 
   function voltar() {
+    pararLeitura()
     setFormulario((atual) => ({
       ...atual,
       etapa: (atual.etapa - 1) as Etapa,
       erros: {},
     }))
+    setAnuncio(`Etapa ${formulario.etapa - 1} de 3.`)
   }
 
   function calcularOrcamento() {
     if (estado.status !== 'carregado') return
 
+    pararLeitura()
     const regras = estado.catalogo.regras.filter(
       (regra) => regra.tipo_evento === formulario.dados.tipo_evento,
     )
@@ -240,12 +326,26 @@ function ConteudoPadaria({ slug }: { slug: string }) {
     )
     setResultado(novoResultado)
     setSugestao(novoResultado)
+    const quantidadeItens = novoResultado.itens.length
+    setAnuncio(
+      `Resultado pronto: ${quantidadeItens} ${
+        quantidadeItens === 1 ? 'item' : 'itens'
+      }, total ${formatarMoeda(novoResultado.total)}.`,
+    )
   }
 
   function alterarQuantidade(produtoId: string, quantidade: number) {
-    setResultado((atual) =>
-      atual ? ajustarQuantidade(atual, produtoId, quantidade) : atual,
+    if (!resultado) return
+    const atualizado = ajustarQuantidade(resultado, produtoId, quantidade)
+    setResultado(atualizado)
+    const item = atualizado.itens.find(
+      (atual) => atual.produto.id === produtoId,
     )
+    if (item) {
+      setAnuncio(
+        `${item.produto.nome}: subtotal ${formatarMoeda(item.subtotal)}. Total geral ${formatarMoeda(atualizado.total)}.`,
+      )
+    }
   }
 
   function alterarPorPasso(produtoId: string, quantidade: number) {
@@ -253,24 +353,170 @@ function ConteudoPadaria({ slug }: { slug: string }) {
   }
 
   function restaurarSugestao() {
-    if (sugestao) setResultado(recalcularTotais(sugestao.itens))
+    if (!sugestao) return
+    const restaurado = recalcularTotais(sugestao.itens)
+    setResultado(restaurado)
+    setAnuncio(`Sugestão restaurada. Total geral ${formatarMoeda(restaurado.total)}.`)
   }
 
   function refazerCalculo() {
+    pararLeitura()
     setResultado(null)
     setSugestao(null)
     setFormulario((atual) => ({ ...atual, etapa: 1, erros: {} }))
+    setAnuncio('')
   }
 
-  return (
-    <section className="mx-auto max-w-2xl">
-      <Link
-        to="/"
-        className="inline-flex min-h-11 items-center text-sm font-semibold text-[#38BDF8] hover:underline"
-      >
-        ← Início
-      </Link>
+  function falar(texto: string, velocidade = velocidadeLeitura) {
+    if (!leituraDisponivel) return
 
+    const sintetizador = window.speechSynthesis
+    sintetizador.cancel()
+    const utterance = new SpeechSynthesisUtterance(texto)
+    utterance.lang = 'pt-BR'
+    utterance.rate = velocidade
+    const vozes = sintetizador.getVoices()
+    utterance.voice =
+      vozes.find((voz) => voz.lang.toLowerCase() === 'pt-br') ??
+      vozes.find((voz) => voz.lang.toLowerCase().startsWith('pt-')) ??
+      null
+    textoLeituraAtual.current = texto
+    utteranceAtual.current = utterance
+    utterance.onstart = () => {
+      if (utteranceAtual.current !== utterance) return
+      setLeituraAtiva(true)
+      setLeituraPausada(false)
+    }
+    utterance.onpause = () => {
+      if (utteranceAtual.current === utterance) setLeituraPausada(true)
+    }
+    utterance.onresume = () => {
+      if (utteranceAtual.current === utterance) setLeituraPausada(false)
+    }
+    utterance.onend = () => {
+      if (utteranceAtual.current !== utterance) return
+      utteranceAtual.current = null
+      setLeituraAtiva(false)
+      setLeituraPausada(false)
+    }
+    utterance.onerror = () => {
+      if (utteranceAtual.current !== utterance) return
+      utteranceAtual.current = null
+      setLeituraAtiva(false)
+      setLeituraPausada(false)
+    }
+    setLeituraAtiva(true)
+    setLeituraPausada(false)
+    sintetizador.speak(utterance)
+  }
+
+  function pararLeitura() {
+    if (leituraDisponivel) window.speechSynthesis.cancel()
+    utteranceAtual.current = null
+    setLeituraAtiva(false)
+    setLeituraPausada(false)
+  }
+
+  function alternarPausaLeitura() {
+    if (!leituraDisponivel) return
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume()
+      setLeituraPausada(false)
+    } else {
+      window.speechSynthesis.pause()
+      setLeituraPausada(true)
+    }
+  }
+
+  function alterarVelocidadeLeitura(valor: string) {
+    const novaVelocidade = velocidadesLeitura.find(
+      (velocidade) => velocidade.valor === Number(valor),
+    )?.valor
+    if (!novaVelocidade) return
+    setVelocidadeLeitura(novaVelocidade)
+    if (leituraAtiva && textoLeituraAtual.current) {
+      falar(textoLeituraAtual.current, novaVelocidade)
+    }
+  }
+
+  function controlesLeitura(texto: string, rotulo: string) {
+    if (!leituraDisponivel) return null
+
+    return (
+      <div className="mb-5 flex flex-wrap items-end gap-3">
+        <button
+          type="button"
+          aria-label={`${rotulo} em voz alta`}
+          onClick={() => falar(texto)}
+          className="min-h-11 rounded-xl border border-[#38BDF8] px-4 font-semibold text-[#38BDF8] hover:bg-sky-400/10"
+        >
+          {rotulo}
+        </button>
+        {leituraAtiva && (
+          <>
+            <button
+              type="button"
+              aria-label={leituraPausada ? 'Continuar leitura' : 'Pausar leitura'}
+              onClick={alternarPausaLeitura}
+              className="min-h-11 rounded-xl border border-slate-500 px-4 font-semibold text-slate-100 hover:bg-slate-700"
+            >
+              {leituraPausada ? 'Continuar' : 'Pausar'}
+            </button>
+            <button
+              type="button"
+              aria-label="Parar leitura"
+              onClick={pararLeitura}
+              className="min-h-11 rounded-xl border border-slate-500 px-4 font-semibold text-slate-100 hover:bg-slate-700"
+            >
+              Parar
+            </button>
+          </>
+        )}
+        <label className="text-sm text-slate-200">
+          Velocidade da leitura
+          <select
+            value={velocidadeLeitura}
+            onChange={(evento) =>
+              alterarVelocidadeLeitura(evento.currentTarget.value)
+            }
+            className="ml-2 min-h-11 rounded-lg border border-slate-600 bg-[#0F172A] px-3 text-slate-100"
+          >
+            {velocidadesLeitura.map((velocidade) => (
+              <option key={velocidade.valor} value={velocidade.valor}>
+                {velocidade.rotulo}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+    )
+  }
+
+  const resumoLeitura: ResumoEventoLeitura = {
+    tipoEvento: formulario.dados.tipo_evento,
+    adultos: Number(formulario.dados.adultos),
+    criancas: Number(formulario.dados.criancas),
+    duracaoHoras: Number(formulario.dados.duracao_horas),
+    comRefeicao: formulario.dados.com_refeicao,
+  }
+
+  const textoTelaFormulario =
+    formulario.etapa === 1
+      ? 'Etapa 1 de 3. Sobre o evento. Selecione o tipo de evento e informe a duração em horas, entre 1 e 12.'
+      : formulario.etapa === 2
+        ? 'Etapa 2 de 3. Sobre os convidados. Informe o número de adultos, o número de crianças e se haverá refeição.'
+        : `Etapa 3 de 3. Revise os dados: evento ${formulario.dados.tipo_evento}, duração ${formatarQuantidade(Number(formulario.dados.duracao_horas))} horas, ${formulario.dados.adultos} adultos e ${formulario.dados.criancas} crianças. Confirme se haverá refeição e selecione Calcular.`
+
+  return (
+    <section className="mx-auto min-w-0 max-w-2xl">
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
+        {anuncio}
+      </p>
+      {estado.status === 'carregando' && (
+        <h1 className="text-3xl font-bold tracking-tight">
+          Carregando orçamento
+        </h1>
+      )}
       {estado.status === 'carregando' && (
         <p role="status" className="mt-8 text-slate-300">
           Carregando as informações da padaria...
@@ -314,10 +560,16 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                 </p>
                 <h2
                   id="resultado-titulo"
+                  ref={tituloResultadoRef}
+                  tabIndex={-1}
                   className="mt-2 text-2xl font-bold"
                 >
                   Resumo do evento
                 </h2>
+                {controlesLeitura(
+                  montarTextoLeitura(resultado, resumoLeitura),
+                  'Ouvir resultado',
+                )}
                 <dl className="mt-5 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
                   <div>
                     <dt className="text-slate-400">Tipo de evento</dt>
@@ -328,7 +580,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                   <div>
                     <dt className="text-slate-400">Adultos</dt>
                     <dd className="mt-1 font-semibold">
-                      {formatadorQuantidade.format(
+                      {formatarQuantidade(
                         Number(formulario.dados.adultos),
                       )}
                     </dd>
@@ -336,7 +588,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                   <div>
                     <dt className="text-slate-400">Crianças</dt>
                     <dd className="mt-1 font-semibold">
-                      {formatadorQuantidade.format(
+                      {formatarQuantidade(
                         Number(formulario.dados.criancas),
                       )}
                     </dd>
@@ -344,7 +596,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                   <div>
                     <dt className="text-slate-400">Duração</dt>
                     <dd className="mt-1 font-semibold">
-                      {formatadorQuantidade.format(
+                      {formatarQuantidade(
                         Number(formulario.dados.duracao_horas),
                       )}{' '}
                       {Number(formulario.dados.duracao_horas) === 1
@@ -371,100 +623,105 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                   return (
                     <section key={categoria} aria-label={nome}>
                       <h3 className="mb-3 text-lg font-bold">{nome}</h3>
-                      <div className="grid gap-3">
+                      <ul className="grid min-w-0 gap-3">
                         {itens.map((item) => (
-                          <article
-                            key={item.produto.id}
-                            className="rounded-2xl border border-slate-700 bg-[#1E293B] p-5"
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <h4 className="text-base font-semibold">
-                                {item.produto.nome}
-                              </h4>
-                              {sugestao?.itens.some(
-                                (sugerido) =>
-                                  sugerido.produto.id === item.produto.id &&
-                                  sugerido.quantidade !== item.quantidade,
-                              ) && (
-                                <span className="shrink-0 rounded-full bg-slate-700 px-2.5 py-1 text-xs text-slate-300">
-                                  Ajustado
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
-                              <div>
-                                <p className="text-slate-400">Quantidade</p>
-                                <div className="mt-1 flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    aria-label={`Diminuir quantidade de ${item.produto.nome}`}
-                                    disabled={item.quantidade <= 0}
-                                    onClick={() =>
-                                      alterarPorPasso(
-                                        item.produto.id,
-                                        item.quantidade - item.produto.passo,
-                                      )
-                                    }
-                                    className="min-h-10 min-w-10 rounded-lg border border-slate-600 text-lg font-semibold text-slate-100 enabled:hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
-                                  >
-                                    −
-                                  </button>
-                                  <input
-                                    type="number"
-                                    aria-label={`Quantidade de ${item.produto.nome}`}
-                                    min="0"
-                                    max={QUANTIDADE_MAXIMA}
-                                    step={item.produto.passo}
-                                    value={item.quantidade}
-                                    onChange={(evento) =>
-                                      alterarQuantidade(
-                                        item.produto.id,
-                                        evento.currentTarget.valueAsNumber,
-                                      )
-                                    }
-                                    className="min-h-10 w-24 rounded-lg border border-slate-600 bg-[#0F172A] px-2 text-center font-semibold text-slate-100 outline-none focus:border-[#38BDF8]"
-                                  />
-                                  <button
-                                    type="button"
-                                    aria-label={`Aumentar quantidade de ${item.produto.nome}`}
-                                    disabled={
-                                      item.quantidade >= QUANTIDADE_MAXIMA
-                                    }
-                                    onClick={() =>
-                                      alterarPorPasso(
-                                        item.produto.id,
-                                        item.quantidade + item.produto.passo,
-                                      )
-                                    }
-                                    className="min-h-10 min-w-10 rounded-lg border border-slate-600 text-lg font-semibold text-slate-100 enabled:hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
-                                  >
-                                    +
-                                  </button>
+                          <li key={item.produto.id} className="min-w-0">
+                            <article className="min-w-0 rounded-2xl border border-slate-700 bg-[#1E293B] p-5">
+                              <div className="flex items-start justify-between gap-3">
+                                <h4 className="min-w-0 break-words text-base font-semibold">
+                                  {item.produto.nome}
+                                </h4>
+                                {sugestao?.itens.some(
+                                  (sugerido) =>
+                                    sugerido.produto.id === item.produto.id &&
+                                    sugerido.quantidade !== item.quantidade,
+                                ) && (
+                                  <span className="shrink-0 rounded-full bg-slate-700 px-2.5 py-1 text-xs text-slate-100">
+                                    Ajustado
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-3 grid min-w-0 grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+                                <div className="col-span-2 min-w-0 sm:col-span-1">
+                                  <p className="text-slate-300">Quantidade</p>
+                                  <div className="quantity-controls mt-1 flex min-w-0 gap-2">
+                                    <button
+                                      type="button"
+                                      aria-label={`Diminuir quantidade de ${item.produto.nome}, ${nome}`}
+                                      disabled={item.quantidade <= 0}
+                                      onClick={() =>
+                                        alterarPorPasso(
+                                          item.produto.id,
+                                          item.quantidade - item.produto.passo,
+                                        )
+                                      }
+                                      className="min-h-11 min-w-11 shrink-0 rounded-lg border border-slate-500 text-lg font-semibold text-slate-100 enabled:hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                    >
+                                      −
+                                    </button>
+                                    <label
+                                      htmlFor={`quantidade-${item.produto.id}`}
+                                      className="sr-only"
+                                    >
+                                      Quantidade de {item.produto.nome}
+                                    </label>
+                                    <input
+                                      id={`quantidade-${item.produto.id}`}
+                                      type="number"
+                                      min="0"
+                                      max={QUANTIDADE_MAXIMA}
+                                      step={item.produto.passo}
+                                      value={item.quantidade}
+                                      onChange={(evento) =>
+                                        alterarQuantidade(
+                                          item.produto.id,
+                                          evento.currentTarget.valueAsNumber,
+                                        )
+                                      }
+                                      className="min-h-11 min-w-0 w-full flex-1 rounded-lg border border-slate-500 bg-[#0F172A] px-2 text-center font-semibold text-slate-100 outline-none focus:border-[#38BDF8] focus:ring-2 focus:ring-[#38BDF8]/30"
+                                    />
+                                    <button
+                                      type="button"
+                                      aria-label={`Aumentar quantidade de ${item.produto.nome}, ${nome}`}
+                                      disabled={
+                                        item.quantidade >= QUANTIDADE_MAXIMA
+                                      }
+                                      onClick={() =>
+                                        alterarPorPasso(
+                                          item.produto.id,
+                                          item.quantidade + item.produto.passo,
+                                        )
+                                      }
+                                      className="min-h-11 min-w-11 shrink-0 rounded-lg border border-slate-500 text-lg font-semibold text-slate-100 enabled:hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+                                  <p className="mt-1 text-xs text-slate-300">
+                                    aprox.{' '}
+                                    {formatarQuantidade(
+                                      item.quantidade * item.produto.rendimento,
+                                    )}{' '}
+                                    porções
+                                  </p>
                                 </div>
-                                <p className="mt-1 text-xs text-slate-400">
-                                  aprox.{' '}
-                                  {formatadorQuantidade.format(
-                                    item.quantidade * item.produto.rendimento,
-                                  )}{' '}
-                                  porções
-                                </p>
+                                <div className="min-w-0">
+                                  <p className="text-slate-300">Preço unitário</p>
+                                  <p className="mt-1 break-words font-semibold">
+                                    {formatarMoeda(item.produto.preco)}
+                                  </p>
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-slate-300">Subtotal</p>
+                                  <p className="mt-1 break-words font-semibold">
+                                    {formatarMoeda(item.subtotal)}
+                                  </p>
+                                </div>
                               </div>
-                              <div>
-                                <p className="text-slate-400">Preço unitário</p>
-                                <p className="mt-1 font-semibold">
-                                  {formatadorMoeda.format(item.produto.preco)}
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-slate-400">Subtotal</p>
-                                <p className="mt-1 font-semibold">
-                                  {formatadorMoeda.format(item.subtotal)}
-                                </p>
-                              </div>
-                            </div>
-                          </article>
+                            </article>
+                          </li>
                         ))}
-                      </div>
+                      </ul>
                     </section>
                   )
                 })}
@@ -485,7 +742,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                     Total geral
                   </p>
                   <p className="mt-1 text-3xl font-bold text-[#38BDF8]">
-                    {formatadorMoeda.format(resultado.total)}
+                    {formatarMoeda(resultado.total)}
                   </p>
                 </div>
               )}
@@ -540,9 +797,38 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                 noValidate
                 className="rounded-2xl border border-slate-700 bg-[#1E293B] p-5 shadow-xl sm:p-8"
               >
+                {formulario.etapa === 3 && (
+                  <div className="mb-6">
+                    <h2
+                      ref={tituloFormularioRef}
+                      tabIndex={-1}
+                      className="text-xl font-semibold"
+                    >
+                      Revise seu evento
+                    </h2>
+                    <p className="mt-2 text-slate-300">
+                      Confira os dados informados e selecione Calcular para ver
+                      a sugestão de produtos e quantidades.
+                    </p>
+                    {controlesLeitura(
+                      textoTelaFormulario,
+                      'Ouvir esta tela',
+                    )}
+                  </div>
+                )}
                 {formulario.etapa === 1 && (
                   <div className="space-y-6">
-                    <h2 className="text-xl font-semibold">Sobre o evento</h2>
+                    <h2
+                      ref={tituloFormularioRef}
+                      tabIndex={-1}
+                      className="text-xl font-semibold"
+                    >
+                      Sobre o evento
+                    </h2>
+                    {controlesLeitura(
+                      textoTelaFormulario,
+                      'Ouvir esta tela',
+                    )}
                     <div>
                       <label
                         htmlFor="tipo_evento"
@@ -580,7 +866,6 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                       {formulario.erros.tipo_evento && (
                         <p
                           id="tipo_evento-erro"
-                          role="alert"
                           className="mt-2 text-sm text-red-300"
                         >
                           {formulario.erros.tipo_evento}
@@ -618,7 +903,6 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                       {formulario.erros.duracao_horas && (
                         <p
                           id="duracao_horas-erro"
-                          role="alert"
                           className="mt-2 text-sm text-red-300"
                         >
                           {formulario.erros.duracao_horas}
@@ -630,7 +914,17 @@ function ConteudoPadaria({ slug }: { slug: string }) {
 
                 {formulario.etapa === 2 && (
                   <div className="space-y-6">
-                    <h2 className="text-xl font-semibold">Sobre os convidados</h2>
+                    <h2
+                      ref={tituloFormularioRef}
+                      tabIndex={-1}
+                      className="text-xl font-semibold"
+                    >
+                      Sobre os convidados
+                    </h2>
+                    {controlesLeitura(
+                      textoTelaFormulario,
+                      'Ouvir esta tela',
+                    )}
                     <div>
                       <label
                         htmlFor="adultos"
@@ -658,7 +952,6 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                       {formulario.erros.adultos && (
                         <p
                           id="adultos-erro"
-                          role="alert"
                           className="mt-2 text-sm text-red-300"
                         >
                           {formulario.erros.adultos}
@@ -693,7 +986,6 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                       {formulario.erros.criancas && (
                         <p
                           id="criancas-erro"
-                          role="alert"
                           className="mt-2 text-sm text-red-300"
                         >
                           {formulario.erros.criancas}

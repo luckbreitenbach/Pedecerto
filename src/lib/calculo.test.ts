@@ -109,7 +109,7 @@ describe('calcular', () => {
       const aumentado = ajustarQuantidade(
         resultadoOriginal,
         'salgado-1',
-        4.5,
+        4.26,
       )
       const salgadoAumentado = aumentado.itens.find(
         ({ produto }) => produto.id === 'salgado-1',
@@ -148,11 +148,21 @@ describe('calcular', () => {
         regrasExemplo,
         produtosExemplo,
       )
-      const resultadoDesatualizado = recalcularTotais(
-        resultadoOriginal.itens.map((item) => ({ ...item, subtotal: 0 })),
+      const resultadoAjustado = ajustarQuantidade(
+        resultadoOriginal,
+        'salgado-1',
+        4.5,
+      )
+      const recalculado = recalcularTotais(resultadoAjustado.itens)
+      const semSalgado = recalcularTotais(
+        resultadoAjustado.itens.filter(
+          (item) => item.produto.id !== 'salgado-1',
+        ),
       )
 
-      expect(resultadoDesatualizado).toEqual(resultadoOriginal)
+      expect(recalculado.total).toBe(927)
+      expect(semSalgado.total).toBe(522)
+      expect(semSalgado.itens).toHaveLength(3)
     })
   })
 
