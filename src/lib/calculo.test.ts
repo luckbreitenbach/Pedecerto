@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { calcular, type ProdutoCalculo, type RegraConsumo } from './calculo'
+import {
+  ajustarQuantidade,
+  calcular,
+  recalcularTotais,
+  type ProdutoCalculo,
+  type RegraConsumo,
+} from './calculo'
 
 const entradaBase = {
   adultos: 20,
@@ -90,6 +96,63 @@ describe('calcular', () => {
       doce: 1.5,
       bolo: 3,
       bebida: 6,
+    })
+  })
+
+  describe('ajustarQuantidade', () => {
+    it('recalcula subtotais e total, limita os valores e não altera o resultado original', () => {
+      const resultadoOriginal = calcular(
+        entradaBase,
+        regrasExemplo,
+        produtosExemplo,
+      )
+      const aumentado = ajustarQuantidade(
+        resultadoOriginal,
+        'salgado-1',
+        4.5,
+      )
+      const salgadoAumentado = aumentado.itens.find(
+        ({ produto }) => produto.id === 'salgado-1',
+      )
+      const salgadoOriginal = resultadoOriginal.itens.find(
+        ({ produto }) => produto.id === 'salgado-1',
+      )
+
+      expect(salgadoAumentado?.quantidade).toBe(4.5)
+      expect(salgadoAumentado?.subtotal).toBe(405)
+      expect(aumentado.total).toBe(927)
+      expect(salgadoOriginal?.quantidade).toBe(4)
+      expect(resultadoOriginal.total).toBe(882)
+
+      const removido = ajustarQuantidade(resultadoOriginal, 'salgado-1', -1)
+      expect(
+        removido.itens.find(({ produto }) => produto.id === 'salgado-1')
+          ?.quantidade,
+      ).toBe(0)
+      expect(removido.total).toBe(522)
+
+      const limitado = ajustarQuantidade(
+        resultadoOriginal,
+        'salgado-1',
+        10000,
+      )
+      expect(
+        limitado.itens.find(({ produto }) => produto.id === 'salgado-1')
+          ?.quantidade,
+      ).toBe(9999)
+    })
+
+    it('recalcula todos os subtotais a partir das quantidades atuais', () => {
+      const resultadoOriginal = calcular(
+        entradaBase,
+        regrasExemplo,
+        produtosExemplo,
+      )
+      const resultadoDesatualizado = recalcularTotais(
+        resultadoOriginal.itens.map((item) => ({ ...item, subtotal: 0 })),
+      )
+
+      expect(resultadoDesatualizado).toEqual(resultadoOriginal)
     })
   })
 

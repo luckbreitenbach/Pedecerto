@@ -2,6 +2,7 @@ export const PESO_CRIANCA = 0.6
 export const MARGEM_SEGURANCA = 1.08
 export const FATOR_DURACAO_MINIMO = 0.7
 export const FATOR_DURACAO_MAXIMO = 1.5
+export const QUANTIDADE_MAXIMA = 9999
 
 export type EntradaCalculo = {
   adultos: number
@@ -35,6 +36,36 @@ export type ItemCalculado = {
 export type ResultadoCalculo = {
   itens: ItemCalculado[]
   total: number
+}
+
+export function recalcularTotais(itens: ItemCalculado[]): ResultadoCalculo {
+  const itensAtualizados = itens.map((item) => ({
+    ...item,
+    subtotal: item.quantidade * item.produto.preco,
+  }))
+
+  return {
+    itens: itensAtualizados,
+    total: itensAtualizados.reduce((total, item) => total + item.subtotal, 0),
+  }
+}
+
+export function ajustarQuantidade(
+  resultado: ResultadoCalculo,
+  produtoId: string,
+  quantidade: number,
+): ResultadoCalculo {
+  const quantidadeLimitada = Number.isFinite(quantidade)
+    ? Math.min(QUANTIDADE_MAXIMA, Math.max(0, quantidade))
+    : 0
+
+  return recalcularTotais(
+    resultado.itens.map((item) =>
+      item.produto.id === produtoId
+        ? { ...item, quantidade: quantidadeLimitada }
+        : item,
+    ),
+  )
 }
 
 export function calcular(

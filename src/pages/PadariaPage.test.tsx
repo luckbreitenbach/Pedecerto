@@ -33,8 +33,8 @@ const catalogo: PadariaCatalogo = {
       padaria_id: 'bakery-1',
       nome: 'Coxinha',
       categoria: 'salgado',
-      rendimento: 1,
-      passo: 50,
+      rendimento: 10,
+      passo: 0.1,
       preco: 75,
       ativo: true,
     },
@@ -190,7 +190,7 @@ describe('PadariaPage', () => {
     })
   })
 
-  it('keeps the third step limited to the calculate action without showing a result', async () => {
+  it('calculates the selected event and allows restarting with the entered data', async () => {
     mockBuscarCatalogo.mockResolvedValue(catalogo)
     renderPadariaPage()
 
@@ -211,7 +211,57 @@ describe('PadariaPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Calcular' }))
-    expect(screen.getByRole('button', { name: 'Voltar' })).toBeTruthy()
-    expect(screen.queryByText('Resultado')).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'Resumo do evento' })).toBeTruthy()
+    expect(screen.getByText('Aniversário')).toBeTruthy()
+    expect(screen.getByText('2', { selector: 'dd' })).toBeTruthy()
+    expect(screen.getByText('3 horas')).toBeTruthy()
+    expect(screen.getByText('Não')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Salgados' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Coxinha' })).toBeTruthy()
+    expect(
+      (screen.getByLabelText('Quantidade de Coxinha') as HTMLInputElement)
+        .value,
+    ).toBe('2.6')
+    expect(screen.getByText('aprox. 26 porções')).toBeTruthy()
+    expect(screen.getByText(/R\$\s75,00/)).toBeTruthy()
+    expect(screen.getAllByText(/R\$\s195,00/)).toHaveLength(2)
+    expect(screen.queryByRole('heading', { name: 'Bolos e tortas' })).toBeNull()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Aumentar quantidade de Coxinha' }),
+    )
+    expect(
+      (screen.getByLabelText('Quantidade de Coxinha') as HTMLInputElement)
+        .value,
+    ).toBe('2.7')
+    expect(screen.getByText('Ajustado')).toBeTruthy()
+    expect(screen.getAllByText(/R\$\s202,50/)).toHaveLength(2)
+
+    fireEvent.change(screen.getByLabelText('Quantidade de Coxinha'), {
+      target: { value: '0' },
+    })
+    expect(
+      screen.getByText(
+        'Todos os itens foram removidos. Restaure a sugestão para recuperar as quantidades recomendadas.',
+      ),
+    ).toBeTruthy()
+    expect(screen.queryByText('Total geral')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restaurar sugestão' }))
+    expect(
+      (screen.getByLabelText('Quantidade de Coxinha') as HTMLInputElement)
+        .value,
+    ).toBe('2.6')
+    expect(screen.queryByText('Ajustado')).toBeNull()
+    expect(screen.getAllByText(/R\$\s195,00/)).toHaveLength(2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refazer cálculo' }))
+    expect(
+      (screen.getByLabelText('Tipo de evento') as HTMLSelectElement).value,
+    ).toBe('Aniversário')
+    expect(
+      (screen.getByLabelText('Duração em horas') as HTMLInputElement).value,
+    ).toBe('3')
+    expect(screen.getByRole('button', { name: 'Continuar' })).toBeTruthy()
   })
 })
