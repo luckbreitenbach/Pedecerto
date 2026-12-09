@@ -1,5 +1,6 @@
 import { getSupabaseClient } from './supabase'
 import type { Categoria, Database } from './database.types'
+import { rotulosCategoria } from './rotulos'
 
 export type Padaria = Pick<
   Database['public']['Tables']['padarias']['Row'],
@@ -81,9 +82,4 @@ export async function buscarCatalogoPadaria(
   }
 }
 
-export const categorias: Record<Categoria, string> = {
-  salgado: 'Salgados',
-  doce: 'Doces',
-  bolo: 'Bolos',
-  bebida: 'Bebidas',
-}
+export const categorias: Record<Categoria, string> = rotulosCategoria

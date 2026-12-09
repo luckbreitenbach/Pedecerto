@@ -177,6 +177,30 @@ describe('PadariaPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Parar leitura' }))
     expect(sintetizador.cancel).toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('Tipo de evento'), {
+      target: { value: 'Aniversário' },
+    })
+    fireEvent.change(screen.getByLabelText('Duração em horas'), {
+      target: { value: '3' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+    fireEvent.change(screen.getByLabelText('Número de adultos'), {
+      target: { value: '2' },
+    })
+    fireEvent.change(screen.getByLabelText('Número de crianças'), {
+      target: { value: '0' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+    expect(await screen.findByRole('heading', { name: 'O que você quer incluir?' })).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Ouvir esta tela em voz alta' }),
+    )
+    expect(sintetizador.speak).toHaveBeenCalledTimes(3)
+    expect(sintetizador.speak.mock.calls[2][0].text).toContain(
+      'O que você quer incluir?',
+    )
+    expect(sintetizador.speak.mock.calls[2][0].text).toContain('Coxinha')
   })
 
   it('continues working when local storage is unavailable', async () => {
@@ -258,6 +282,19 @@ describe('PadariaPage', () => {
       target: { value: '2' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+    expect(
+      screen.getByRole('heading', { name: 'O que você quer incluir?' }),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+    expect(
+      screen.getByRole('alert').textContent,
+    ).toContain('Marque pelo menos um produto em cada categoria incluída')
+    for (const nome of ['Doces', 'Bolos e tortas', 'Bebidas']) {
+      fireEvent.click(
+        screen.getByRole('button', { name: `Incluir categoria ${nome}` }),
+      )
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
     expect(screen.getByRole('button', { name: 'Calcular' })).toBeTruthy()
   })
 
@@ -316,6 +353,12 @@ describe('PadariaPage', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
 
+    for (const nome of ['Doces', 'Bolos e tortas', 'Bebidas']) {
+      fireEvent.click(
+        screen.getByRole('button', { name: `Incluir categoria ${nome}` }),
+      )
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
     fireEvent.click(screen.getByRole('button', { name: 'Calcular' }))
     expect(await screen.findByRole('heading', { name: 'Resumo do evento' })).toBeTruthy()
     expect(document.activeElement).toBe(
@@ -400,5 +443,88 @@ describe('PadariaPage', () => {
       screen.getByRole('heading', { name: 'Sobre o evento' }),
     )
     expect(screen.getByRole('button', { name: 'Continuar' })).toBeTruthy()
+    expect(
+      (screen.getByLabelText('Tipo de evento') as HTMLSelectElement).value,
+    ).toBe('Aniversário')
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+    expect(
+      screen.getByRole('button', { name: /Coxinha/ }).getAttribute('aria-pressed'),
+    ).toBe('true')
+  })
+
+  it('preselects at most two products per category and calculates only selected products', async () => {
+    mockBuscarCatalogo.mockResolvedValue({
+      ...catalogo,
+      produtos: [
+        ...catalogo.produtos,
+        {
+          ...catalogo.produtos[0],
+          id: 'product-2',
+          nome: 'Risole',
+          preco: 30,
+        },
+        {
+          ...catalogo.produtos[0],
+          id: 'product-3',
+          nome: 'Pastel',
+          preco: 25,
+        },
+      ],
+    })
+    renderPadariaPage()
+
+    await screen.findByRole('heading', { name: 'Pão da Vila' })
+    fireEvent.change(screen.getByLabelText('Tipo de evento'), {
+      target: { value: 'Aniversário' },
+    })
+    fireEvent.change(screen.getByLabelText('Duração em horas'), {
+      target: { value: '3' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+    fireEvent.change(screen.getByLabelText('Número de adultos'), {
+      target: { value: '2' },
+    })
+    fireEvent.change(screen.getByLabelText('Número de crianças'), {
+      target: { value: '0' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+    await screen.findByRole('heading', { name: 'O que você quer incluir?' })
+
+    const coxinha = screen.getByRole('button', { name: /Coxinha/ })
+    const risole = screen.getByRole('button', { name: /Risole/ })
+    const pastel = screen.getByRole('button', { name: /Pastel/ })
+    expect(coxinha.getAttribute('aria-pressed')).toBe('true')
+    expect(risole.getAttribute('aria-pressed')).toBe('true')
+    expect(pastel.getAttribute('aria-pressed')).toBe('false')
+
+    fireEvent.click(coxinha)
+    expect(coxinha.getAttribute('aria-pressed')).toBe('false')
+    expect(
+      screen.getByText('Coxinha foi desmarcado na seleção.', {
+        selector: 'p[aria-live="polite"]',
+      }),
+    ).toBeTruthy()
+    for (const nome of ['Doces', 'Bolos e tortas', 'Bebidas']) {
+      fireEvent.click(
+        screen.getByRole('button', { name: `Incluir categoria ${nome}` }),
+      )
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Calcular' }))
+
+    expect(await screen.findByRole('heading', { name: 'Risole' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Coxinha' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Pastel' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refazer cálculo' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+    expect(
+      screen.getByRole('button', { name: /Coxinha/ }).getAttribute('aria-pressed'),
+    ).toBe('false')
+    expect(
+      screen.getByRole('button', { name: /Risole/ }).getAttribute('aria-pressed'),
+    ).toBe('true')
   })
 })

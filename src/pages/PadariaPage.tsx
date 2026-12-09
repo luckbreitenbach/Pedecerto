@@ -18,6 +18,11 @@ import {
   montarTextoLeitura,
   type ResumoEventoLeitura,
 } from '../lib/leitura'
+import {
+  filtrarCatalogoSelecionado,
+  type SelecaoCatalogo,
+} from '../lib/selecaoCatalogo'
+import { rotularTipoEvento, rotulosCategoria } from '../lib/rotulos'
 
 type Estado =
   | { status: 'carregando' }
@@ -31,16 +36,31 @@ type DadosFormulario = {
   adultos: string
   criancas: string
   com_refeicao: boolean
+  selecao: SelecaoCatalogo
 }
 
-type CampoFormulario = keyof DadosFormulario
-type ErrosFormulario = Partial<Record<CampoFormulario, string>>
-type Etapa = 1 | 2 | 3
+type CampoFormulario = Exclude<keyof DadosFormulario, 'selecao'>
+type ErrosFormulario = Partial<Record<CampoFormulario | 'selecao', string>>
+type Etapa = 1 | 2 | 3 | 4
 
 type Formulario = {
   dados: DadosFormulario
   etapa: Etapa
   erros: ErrosFormulario
+}
+
+function converterProdutoCalculo(
+  produto: PadariaCatalogo['produtos'][number],
+): ProdutoCalculo {
+  return {
+    id: produto.id,
+    nome: produto.nome,
+    categoria: produto.categoria,
+    rendimento: produto.rendimento,
+    passo: produto.passo,
+    preco: produto.preco,
+    ativo: produto.ativo,
+  }
 }
 
 const formularioInicial: Formulario = {
@@ -50,6 +70,15 @@ const formularioInicial: Formulario = {
     adultos: '',
     criancas: '',
     com_refeicao: false,
+    selecao: {
+      categoriasAtivas: {
+        salgado: true,
+        doce: true,
+        bolo: true,
+        bebida: true,
+      },
+      produtoIds: [],
+    },
   },
   etapa: 1,
   erros: {},
@@ -94,12 +123,26 @@ function detectarLeituraDisponivel(): boolean {
   }
 }
 
-const categoriasResultado: { categoria: Categoria; nome: string }[] = [
-  { categoria: 'salgado', nome: 'Salgados' },
-  { categoria: 'doce', nome: 'Doces' },
-  { categoria: 'bolo', nome: 'Bolos e tortas' },
-  { categoria: 'bebida', nome: 'Bebidas' },
-]
+const categoriasResultado: { categoria: Categoria; nome: string }[] = (
+  Object.entries(rotulosCategoria) as [Categoria, string][]
+).map(([categoria, nome]) => ({ categoria, nome }))
+
+function criarSelecaoInicial(produtos: ProdutoCalculo[]): SelecaoCatalogo {
+  return {
+    categoriasAtivas: {
+      salgado: true,
+      doce: true,
+      bolo: true,
+      bebida: true,
+    },
+    produtoIds: categoriasResultado.flatMap(({ categoria }) =>
+      produtos
+        .filter((produto) => produto.ativo && produto.categoria === categoria)
+        .slice(0, 2)
+        .map((produto) => produto.id),
+    ),
+  }
+}
 
 function validarEtapaUm(
   dados: DadosFormulario,
@@ -153,6 +196,31 @@ function validarEtapaDois(dados: DadosFormulario): ErrosFormulario {
   return erros
 }
 
+function validarSelecao(
+  dados: DadosFormulario,
+  produtos: ProdutoCalculo[],
+): ErrosFormulario {
+  const produtoIds = new Set(dados.selecao.produtoIds)
+  const categoriasSemProduto = categoriasResultado
+    .filter(
+      ({ categoria }) =>
+        dados.selecao.categoriasAtivas[categoria] &&
+        !produtos.some(
+          (produto) =>
+            produto.ativo &&
+            produto.categoria === categoria &&
+            produtoIds.has(produto.id),
+        ),
+    )
+    .map(({ nome }) => nome)
+
+  return categoriasSemProduto.length > 0
+    ? {
+        selecao: `Marque pelo menos um produto em cada categoria incluída: ${categoriasSemProduto.join(', ')}. Desative categorias sem produtos que não deseja incluir.`,
+      }
+    : {}
+}
+
 export function PadariaPage() {
   const { slug = '' } = useParams()
   return <ConteudoPadaria key={slug} slug={slug} />
@@ -180,6 +248,15 @@ function ConteudoPadaria({ slug }: { slug: string }) {
     buscarCatalogoPadaria(slug)
       .then((catalogo) => {
         if (!ativo) return
+        const produtos =
+          catalogo?.produtos.map(converterProdutoCalculo) ?? []
+        setFormulario((atual) => ({
+          ...atual,
+          dados: {
+            ...atual.dados,
+            selecao: criarSelecaoInicial(produtos),
+          },
+        }))
         setEstado(
           catalogo
             ? { status: 'carregado', catalogo }
@@ -268,7 +345,14 @@ function ConteudoPadaria({ slug }: { slug: string }) {
     const erros =
       formulario.etapa === 1
         ? validarEtapaUm(formulario.dados, tiposEvento)
-        : validarEtapaDois(formulario.dados)
+        : formulario.etapa === 2
+          ? validarEtapaDois(formulario.dados)
+          : estado.status === 'carregado'
+            ? validarSelecao(
+                formulario.dados,
+                estado.catalogo.produtos.map(converterProdutoCalculo),
+              )
+            : {}
 
     if (Object.keys(erros).length > 0) {
       setFormulario((atual) => ({ ...atual, erros }))
@@ -282,7 +366,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
       etapa: (atual.etapa + 1) as Etapa,
       erros: {},
     }))
-    setAnuncio(`Etapa ${formulario.etapa + 1} de 3.`)
+    setAnuncio(`Etapa ${formulario.etapa + 1} de 4.`)
   }
 
   function voltar() {
@@ -292,27 +376,23 @@ function ConteudoPadaria({ slug }: { slug: string }) {
       etapa: (atual.etapa - 1) as Etapa,
       erros: {},
     }))
-    setAnuncio(`Etapa ${formulario.etapa - 1} de 3.`)
+    setAnuncio(`Etapa ${formulario.etapa - 1} de 4.`)
   }
 
   function calcularOrcamento() {
     if (estado.status !== 'carregado') return
 
     pararLeitura()
-    const regras = estado.catalogo.regras.filter(
+    const regrasDoEvento = estado.catalogo.regras.filter(
       (regra) => regra.tipo_evento === formulario.dados.tipo_evento,
     )
-    const produtos: ProdutoCalculo[] = estado.catalogo.produtos
-      .filter((produto) => produto.ativo)
-      .map((produto) => ({
-        id: produto.id,
-        nome: produto.nome,
-        categoria: produto.categoria,
-        rendimento: produto.rendimento,
-        passo: produto.passo,
-        preco: produto.preco,
-        ativo: produto.ativo,
-      }))
+    const produtosDoCatalogo =
+      estado.catalogo.produtos.map(converterProdutoCalculo)
+    const { produtos, regras } = filtrarCatalogoSelecionado(
+      produtosDoCatalogo,
+      regrasDoEvento,
+      formulario.dados.selecao,
+    )
 
     const novoResultado = calcular(
       {
@@ -365,6 +445,60 @@ function ConteudoPadaria({ slug }: { slug: string }) {
     setSugestao(null)
     setFormulario((atual) => ({ ...atual, etapa: 1, erros: {} }))
     setAnuncio('')
+  }
+
+  function alternarCategoria(categoria: Categoria) {
+    const ativa = !formulario.dados.selecao.categoriasAtivas[categoria]
+    const nome = rotulosCategoria[categoria]
+    setFormulario((atual) => {
+      const erros = { ...atual.erros }
+      delete erros.selecao
+      return {
+        ...atual,
+        dados: {
+          ...atual.dados,
+          selecao: {
+            ...atual.dados.selecao,
+            categoriasAtivas: {
+              ...atual.dados.selecao.categoriasAtivas,
+              [categoria]: ativa,
+            },
+          },
+        },
+        erros,
+      }
+    })
+    setAnuncio(
+      `Categoria ${nome} ${ativa ? 'ativada' : 'desativada'} na seleção.`,
+    )
+  }
+
+  function alternarProduto(produto: ProdutoCalculo) {
+    const selecionado = formulario.dados.selecao.produtoIds.includes(
+      produto.id,
+    )
+    setFormulario((atual) => {
+      const erros = { ...atual.erros }
+      delete erros.selecao
+      return {
+        ...atual,
+        dados: {
+          ...atual.dados,
+          selecao: {
+            ...atual.dados.selecao,
+            produtoIds: selecionado
+              ? atual.dados.selecao.produtoIds.filter(
+                  (produtoId) => produtoId !== produto.id,
+                )
+              : [...atual.dados.selecao.produtoIds, produto.id],
+          },
+        },
+        erros,
+      }
+    })
+    setAnuncio(
+      `${produto.nome} foi ${selecionado ? 'desmarcado' : 'marcado'} na seleção.`,
+    )
   }
 
   function falar(texto: string, velocidade = velocidadeLeitura) {
@@ -493,19 +627,40 @@ function ConteudoPadaria({ slug }: { slug: string }) {
   }
 
   const resumoLeitura: ResumoEventoLeitura = {
-    tipoEvento: formulario.dados.tipo_evento,
+    tipoEvento: rotularTipoEvento(formulario.dados.tipo_evento),
     adultos: Number(formulario.dados.adultos),
     criancas: Number(formulario.dados.criancas),
     duracaoHoras: Number(formulario.dados.duracao_horas),
     comRefeicao: formulario.dados.com_refeicao,
   }
 
+  const produtosAtivos =
+    estado.status === 'carregado'
+      ? estado.catalogo.produtos.filter((produto) => produto.ativo)
+      : []
+  const resumoSelecao = categoriasResultado
+    .map(({ categoria, nome }) => {
+      if (!formulario.dados.selecao.categoriasAtivas[categoria]) {
+        return `${nome} não incluídos`
+      }
+      const nomesProdutos = produtosAtivos
+        .filter(
+          (produto) =>
+            produto.categoria === categoria &&
+            formulario.dados.selecao.produtoIds.includes(produto.id),
+        )
+        .map((produto) => produto.nome)
+      return `${nome}: ${nomesProdutos.join(', ') || 'nenhum produto marcado'}`
+    })
+    .join('. ')
   const textoTelaFormulario =
     formulario.etapa === 1
-      ? 'Etapa 1 de 3. Sobre o evento. Selecione o tipo de evento e informe a duração em horas, entre 1 e 12.'
+      ? 'Etapa 1 de 4. Sobre o evento. Selecione o tipo de evento e informe a duração em horas, entre 1 e 12.'
       : formulario.etapa === 2
-        ? 'Etapa 2 de 3. Sobre os convidados. Informe o número de adultos, o número de crianças e se haverá refeição.'
-        : `Etapa 3 de 3. Revise os dados: evento ${formulario.dados.tipo_evento}, duração ${formatarQuantidade(Number(formulario.dados.duracao_horas))} horas, ${formulario.dados.adultos} adultos e ${formulario.dados.criancas} crianças. Confirme se haverá refeição e selecione Calcular.`
+        ? 'Etapa 2 de 4. Sobre os convidados. Informe o número de adultos, o número de crianças e se haverá refeição.'
+        : formulario.etapa === 3
+          ? `Etapa 3 de 4. O que você quer incluir? Ative ou desative categorias e marque ao menos um produto em cada categoria incluída. ${resumoSelecao}.`
+          : `Etapa 4 de 4. Revise os dados: evento ${rotularTipoEvento(formulario.dados.tipo_evento)}, duração ${formatarQuantidade(Number(formulario.dados.duracao_horas))} horas, ${formulario.dados.adultos} adultos e ${formulario.dados.criancas} crianças. ${resumoSelecao}. Confirme se haverá refeição e selecione Calcular.`
 
   return (
     <section className="mx-auto min-w-0 max-w-2xl">
@@ -574,7 +729,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                   <div>
                     <dt className="text-slate-400">Tipo de evento</dt>
                     <dd className="mt-1 font-semibold">
-                      {formulario.dados.tipo_evento}
+                      {rotularTipoEvento(formulario.dados.tipo_evento)}
                     </dd>
                   </div>
                   <div>
@@ -777,10 +932,10 @@ function ConteudoPadaria({ slug }: { slug: string }) {
           ) : (
             <>
               <div
-                aria-label={`Etapa ${formulario.etapa} de 3`}
-                className="mb-6 grid grid-cols-3 gap-2"
+                aria-label={`Etapa ${formulario.etapa} de 4`}
+                className="mb-6 grid grid-cols-4 gap-2"
               >
-                {[1, 2, 3].map((etapa) => (
+                {[1, 2, 3, 4].map((etapa) => (
                   <div
                     key={etapa}
                     aria-current={formulario.etapa === etapa ? 'step' : undefined}
@@ -797,7 +952,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                 noValidate
                 className="rounded-2xl border border-slate-700 bg-[#1E293B] p-5 shadow-xl sm:p-8"
               >
-                {formulario.etapa === 3 && (
+                {formulario.etapa === 4 && (
                   <div className="mb-6">
                     <h2
                       ref={tituloFormularioRef}
@@ -854,7 +1009,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                         <option value="">Selecione uma opção</option>
                         {tiposEvento.map((tipoEvento) => (
                           <option key={tipoEvento} value={tipoEvento}>
-                            {tipoEvento}
+                            {rotularTipoEvento(tipoEvento)}
                           </option>
                         ))}
                       </select>
@@ -1030,6 +1185,116 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                   </div>
                 )}
 
+                {formulario.etapa === 3 && (
+                  <div className="space-y-6">
+                    <h2
+                      ref={tituloFormularioRef}
+                      tabIndex={-1}
+                      className="text-xl font-semibold"
+                    >
+                      O que você quer incluir?
+                    </h2>
+                    {controlesLeitura(
+                      textoTelaFormulario,
+                      'Ouvir esta tela',
+                    )}
+                    <p className="text-sm text-slate-300">
+                      Escolha as categorias e marque ao menos um produto em
+                      cada categoria incluída.
+                    </p>
+                    <fieldset
+                      aria-describedby={
+                        formulario.erros.selecao ? 'selecao-erro' : undefined
+                      }
+                      className="space-y-4"
+                    >
+                      <legend className="sr-only">
+                        Categorias e produtos para incluir no cálculo
+                      </legend>
+                      {categoriasResultado.map(({ categoria, nome }) => {
+                        const produtosDaCategoria = produtosAtivos.filter(
+                          (produto) => produto.categoria === categoria,
+                        )
+                        const incluida =
+                          formulario.dados.selecao.categoriasAtivas[categoria]
+
+                        return (
+                          <fieldset
+                            key={categoria}
+                            className="rounded-xl border border-slate-600 p-4"
+                          >
+                            <legend className="px-1 font-semibold">
+                              {nome}
+                            </legend>
+                            <button
+                              type="button"
+                              aria-label={`Incluir categoria ${nome}`}
+                              aria-pressed={incluida}
+                              onClick={() => alternarCategoria(categoria)}
+                              className={`min-h-11 rounded-lg border px-4 font-medium ${
+                                incluida
+                                  ? 'border-[#38BDF8] bg-sky-400/10 text-[#38BDF8]'
+                                  : 'border-slate-500 text-slate-200'
+                              }`}
+                            >
+                              {incluida ? 'Incluída' : 'Não incluída'}
+                            </button>
+                            {incluida && (
+                              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                                {produtosDaCategoria.length > 0 ? (
+                                  produtosDaCategoria.map((produto) => {
+                                    const selecionado =
+                                      formulario.dados.selecao.produtoIds.includes(
+                                        produto.id,
+                                      )
+                                    return (
+                                      <button
+                                        key={produto.id}
+                                        type="button"
+                                        aria-pressed={selecionado}
+                                        onClick={() =>
+                                          alternarProduto(
+                                            converterProdutoCalculo(produto),
+                                          )
+                                        }
+                                        className={`flex min-h-12 items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left ${
+                                          selecionado
+                                            ? 'border-[#38BDF8] bg-sky-400/10 text-slate-100'
+                                            : 'border-slate-600 text-slate-300'
+                                        }`}
+                                      >
+                                        <span className="min-w-0 break-words">
+                                          {produto.nome}
+                                        </span>
+                                        <span className="shrink-0 font-semibold">
+                                          {formatarMoeda(produto.preco)}
+                                        </span>
+                                      </button>
+                                    )
+                                  })
+                                ) : (
+                                  <p className="text-sm text-slate-400">
+                                    Nenhum produto ativo nesta categoria.
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </fieldset>
+                        )
+                      })}
+                      {formulario.erros.selecao && (
+                        <p
+                          id="selecao-erro"
+                          role="alert"
+                          className="text-sm text-red-300"
+                        >
+                          {formulario.erros.selecao}
+                        </p>
+                      )}
+                    </fieldset>
+                  </div>
+                )}
+
                 <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
                   {formulario.etapa > 1 ? (
                     <button
@@ -1042,7 +1307,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                   ) : (
                     <span />
                   )}
-                  {formulario.etapa < 3 ? (
+                  {formulario.etapa < 4 ? (
                     <button
                       type="button"
                       onClick={continuar}
