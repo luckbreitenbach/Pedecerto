@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
 import {
   buscarCatalogoPadaria,
   type PadariaCatalogo,
@@ -23,6 +23,12 @@ import {
   subtotalPorCategoria,
 } from '../lib/resumoResultado'
 import {
+  categoriasSemRegraParaEvento,
+  resultadoValido,
+  resultadoVazio,
+  temCatalogoConfigurado,
+} from '../lib/estadosResultado'
+import {
   filtrarCatalogoSelecionado,
   type SelecaoCatalogo,
 } from '../lib/selecaoCatalogo'
@@ -30,8 +36,9 @@ import { rotularTipoEvento, rotulosCategoria } from '../lib/rotulos'
 
 type Estado =
   | { status: 'carregando' }
-  | { status: 'erro'; mensagem: string }
+  | { status: 'erro' }
   | { status: 'nao-encontrada' }
+  | { status: 'catalogo-indisponivel' }
   | { status: 'carregado'; catalogo: PadariaCatalogo }
 
 type DadosFormulario = {
@@ -235,6 +242,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
   const [formulario, setFormulario] = useState<Formulario>(formularioInicial)
   const [resultado, setResultado] = useState<ResultadoCalculo | null>(null)
   const [sugestao, setSugestao] = useState<ResultadoCalculo | null>(null)
+  const [erroCalculo, setErroCalculo] = useState<string | null>(null)
   const [categoriasAbertas, setCategoriasAbertas] = useState<
     Record<Categoria, boolean>
   >({
@@ -254,43 +262,42 @@ function ConteudoPadaria({ slug }: { slug: string }) {
   const tituloResultadoRef = useRef<HTMLHeadingElement>(null)
   const tituloFormularioRef = useRef<HTMLHeadingElement>(null)
 
-  useEffect(() => {
-    let ativo = true
+  const carregarCatalogo = useCallback(async () => {
+    setEstado({ status: 'carregando' })
+    setResultado(null)
+    setSugestao(null)
+    setErroCalculo(null)
 
-    buscarCatalogoPadaria(slug)
-      .then((catalogo) => {
-        if (!ativo) return
-        const produtos =
-          catalogo?.produtos.map(converterProdutoCalculo) ?? []
-        setFormulario((atual) => ({
-          ...atual,
-          dados: {
-            ...atual.dados,
-            selecao: criarSelecaoInicial(produtos),
-          },
-        }))
-        setEstado(
-          catalogo
-            ? { status: 'carregado', catalogo }
-            : { status: 'nao-encontrada' },
-        )
-      })
-      .catch((erro: unknown) => {
-        if (ativo) {
-          setEstado({
-            status: 'erro',
-            mensagem:
-              erro instanceof Error
-                ? erro.message
-                : 'Não foi possível carregar esta padaria. Tente novamente.',
-          })
-        }
-      })
+    try {
+      const catalogo = await buscarCatalogoPadaria(slug)
+      if (!catalogo) {
+        setEstado({ status: 'nao-encontrada' })
+        return
+      }
 
-    return () => {
-      ativo = false
+      const produtos = catalogo.produtos.map(converterProdutoCalculo)
+      if (!temCatalogoConfigurado(produtos, catalogo.regras)) {
+        setEstado({ status: 'catalogo-indisponivel' })
+        return
+      }
+
+      setFormulario((atual) => ({
+        ...atual,
+        dados: {
+          ...atual.dados,
+          selecao: criarSelecaoInicial(produtos),
+        },
+      }))
+      setEstado({ status: 'carregado', catalogo })
+    } catch (erro: unknown) {
+      console.error('Falha ao carregar o catálogo da padaria.', erro)
+      setEstado({ status: 'erro' })
     }
   }, [slug])
+
+  useEffect(() => {
+    void carregarCatalogo()
+  }, [carregarCatalogo])
 
   const temResultado = resultado !== null
   const telaAtual = temResultado ? 'resultado' : `etapa-${formulario.etapa}`
@@ -416,6 +423,18 @@ function ConteudoPadaria({ slug }: { slug: string }) {
       regras,
       produtos,
     )
+    if (!resultadoValido(novoResultado)) {
+      setResultado(null)
+      setSugestao(null)
+      setErroCalculo(
+        'Não foi possível calcular o orçamento com estes dados.',
+      )
+      setAnuncio(
+        'Erro no cálculo. Não foi possível gerar um resultado válido.',
+      )
+      return
+    }
+    setErroCalculo(null)
     setResultado(novoResultado)
     setSugestao(novoResultado)
     setCategoriasAbertas({
@@ -435,6 +454,15 @@ function ConteudoPadaria({ slug }: { slug: string }) {
   function alterarQuantidade(produtoId: string, quantidade: number) {
     if (!resultado) return
     const atualizado = ajustarQuantidade(resultado, produtoId, quantidade)
+    if (!resultadoValido(atualizado)) {
+      setResultado(null)
+      setSugestao(null)
+      setErroCalculo(
+        'Não foi possível calcular o orçamento com estes dados.',
+      )
+      setAnuncio('Erro no cálculo. Não foi possível gerar um resultado válido.')
+      return
+    }
     setResultado(atualizado)
     const item = atualizado.itens.find(
       (atual) => atual.produto.id === produtoId,
@@ -453,6 +481,16 @@ function ConteudoPadaria({ slug }: { slug: string }) {
   function restaurarSugestao() {
     if (!sugestao) return
     const restaurado = recalcularTotais(sugestao.itens)
+    if (!resultadoValido(restaurado)) {
+      setResultado(null)
+      setSugestao(null)
+      setErroCalculo(
+        'Não foi possível calcular o orçamento com estes dados.',
+      )
+      setAnuncio('Erro no cálculo. Não foi possível gerar um resultado válido.')
+      return
+    }
+    setErroCalculo(null)
     setResultado(restaurado)
     setAnuncio(`Sugestão restaurada. Total geral ${formatarMoeda(restaurado.total)}.`)
   }
@@ -461,6 +499,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
     pararLeitura()
     setResultado(null)
     setSugestao(null)
+    setErroCalculo(null)
     setCategoriasAbertas({
       salgado: true,
       doce: true,
@@ -657,6 +696,22 @@ function ConteudoPadaria({ slug }: { slug: string }) {
     duracaoHoras: Number(formulario.dados.duracao_horas),
     comRefeicao: formulario.dados.com_refeicao,
   }
+  const categoriasSemRegraResultado =
+    estado.status === 'carregado'
+      ? categoriasSemRegraParaEvento(
+          estado.catalogo.produtos.map((produto) => ({
+            categoria: produto.categoria,
+          })) ?? [],
+          estado.catalogo.regras.map((regra) => ({
+            categoria: regra.categoria,
+            tipo_evento: regra.tipo_evento,
+          })),
+          formulario.dados.tipo_evento,
+        ).map((categoria) =>
+          categoriasResultado.find((item) => item.categoria === categoria)
+            ?.nome ?? categoria,
+        )
+      : []
 
   const produtosAtivos =
     estado.status === 'carregado'
@@ -692,31 +747,75 @@ function ConteudoPadaria({ slug }: { slug: string }) {
         {anuncio}
       </p>
       {estado.status === 'carregando' && (
-        <h1 className="text-3xl font-bold tracking-tight">
-          Carregando orçamento
-        </h1>
-      )}
-      {estado.status === 'carregando' && (
-        <p role="status" className="mt-8 text-slate-300">
-          Carregando as informações da padaria...
-        </p>
+        <div
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          className="mt-6"
+        >
+          <h1 className="text-3xl font-bold tracking-tight">
+            Carregando orçamento
+          </h1>
+          <p className="mt-2 text-slate-300">
+            Carregando as informações da padaria...
+          </p>
+          <div className="mt-6 space-y-4" aria-hidden="true">
+            <div className="h-28 animate-pulse rounded-2xl bg-slate-700/70" />
+            <div className="h-16 animate-pulse rounded-2xl bg-slate-700/70" />
+            <div className="h-16 animate-pulse rounded-2xl bg-slate-700/70" />
+          </div>
+        </div>
       )}
       {estado.status === 'erro' && (
         <div
           role="alert"
+          aria-live="assertive"
           className="mt-6 rounded-2xl border border-red-400/40 bg-[#1E293B] p-6 text-red-200"
         >
           <h1 className="text-xl font-semibold">
             Não foi possível carregar esta padaria.
           </h1>
-          <p className="mt-2">{estado.mensagem}</p>
+          <p className="mt-2 text-slate-300">
+            Verifique sua conexão e tente novamente.
+          </p>
+          <button
+            type="button"
+            onClick={() => void carregarCatalogo()}
+            className="mt-5 min-h-12 rounded-xl bg-[#38BDF8] px-5 font-semibold text-slate-950 outline-none focus:ring-2 focus:ring-[#38BDF8] focus:ring-offset-2 focus:ring-offset-[#0F172A]"
+          >
+            Tentar de novo
+          </button>
         </div>
       )}
       {estado.status === 'nao-encontrada' && (
-        <div className="mt-6 rounded-2xl border border-slate-700 bg-[#1E293B] p-6">
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-6 rounded-2xl border border-slate-700 bg-[#1E293B] p-6"
+        >
           <h1 className="text-xl font-semibold">Padaria não encontrada</h1>
           <p className="mt-2 text-slate-300">
             Confira o link e tente novamente.
+          </p>
+          <Link
+            to="/"
+            className="mt-5 inline-flex min-h-12 items-center rounded-xl bg-[#38BDF8] px-5 font-semibold text-slate-950"
+          >
+            Ir para a página inicial
+          </Link>
+        </div>
+      )}
+      {estado.status === 'catalogo-indisponivel' && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-6 rounded-2xl border border-slate-700 bg-[#1E293B] p-6"
+        >
+          <h1 className="text-xl font-semibold">
+            Esta padaria ainda não configurou o catálogo
+          </h1>
+          <p className="mt-2 text-slate-300">
+            Volte novamente mais tarde ou entre em contato com a padaria.
           </p>
         </div>
       )}
@@ -731,7 +830,23 @@ function ConteudoPadaria({ slug }: { slug: string }) {
             </h1>
           </header>
 
-          {resultado ? (
+          {erroCalculo ? (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="rounded-2xl border border-red-400/40 bg-[#1E293B] p-6 text-red-200"
+            >
+              <h2 className="text-xl font-semibold">Erro no cálculo</h2>
+              <p className="mt-2 text-slate-300">{erroCalculo}</p>
+              <button
+                type="button"
+                onClick={refazerCalculo}
+                className="mt-5 min-h-12 rounded-xl border border-slate-500 px-5 font-semibold text-slate-100"
+              >
+                Refazer cálculo
+              </button>
+            </div>
+          ) : resultado ? (
             <section aria-labelledby="resultado-titulo">
               <div className="rounded-2xl border border-slate-700 bg-[#1E293B] p-5 shadow-xl sm:p-8">
                 <p className="text-sm font-semibold uppercase tracking-wide text-[#38BDF8]">
@@ -821,6 +936,17 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                     </dd>
                   </div>
                 </dl>
+                {categoriasSemRegraResultado.length > 0 && (
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className="mt-4 rounded-xl border border-slate-600/70 bg-[#0F172A] px-4 py-3 text-sm text-slate-300"
+                  >
+                    Sem regra configurada para{' '}
+                    {categoriasSemRegraResultado.join(', ')} neste evento;
+                    essa categoria não foi incluída no cálculo.
+                  </p>
+                )}
               </div>
 
               <div className="mt-6 space-y-6">
@@ -1000,15 +1126,20 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                 </div>
               </details>
 
-              {resultado.itens.length === 0 ? (
-                <p className="mt-6 rounded-2xl border border-slate-700 bg-[#1E293B] p-5 text-slate-300">
-                  Não há itens disponíveis para este evento.
-                </p>
-              ) : resultado.itens.every((item) => item.quantidade === 0) ? (
-                <p className="mt-6 rounded-2xl border border-slate-700 bg-[#1E293B] p-5 text-slate-300">
-                  Todos os itens foram removidos. Restaure a sugestão para
-                  recuperar as quantidades recomendadas.
-                </p>
+              {resultadoVazio(resultado) ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mt-6 rounded-2xl border border-slate-700 bg-[#1E293B] p-5 text-slate-300"
+                >
+                  <p className="font-semibold text-slate-100">
+                    Ainda não há um resultado para mostrar.
+                  </p>
+                  <p className="mt-2">
+                    Selecione ao menos um produto ou restaure a sugestão para
+                    gerar as quantidades do evento.
+                  </p>
+                </div>
               ) : (
                 <div className="mt-6 rounded-2xl border border-[#38BDF8]/50 bg-[#1E293B] p-6 text-right">
                   <p className="text-sm font-semibold uppercase tracking-wide text-slate-300">
@@ -1051,6 +1182,10 @@ function ConteudoPadaria({ slug }: { slug: string }) {
             <>
               <div
                 aria-label={`Etapa ${formulario.etapa} de 4`}
+                role="progressbar"
+                aria-valuemin={1}
+                aria-valuemax={4}
+                aria-valuenow={formulario.etapa}
                 className="mb-6 grid grid-cols-4 gap-2"
               >
                 {[1, 2, 3, 4].map((etapa) => (

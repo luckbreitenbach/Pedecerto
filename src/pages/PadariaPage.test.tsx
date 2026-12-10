@@ -229,9 +229,13 @@ describe('PadariaPage', () => {
     resolver?.(null)
     expect(await screen.findByText('Padaria não encontrada')).toBeTruthy()
     expect(screen.getByText('Confira o link e tente novamente.')).toBeTruthy()
+    expect(
+      screen.getByRole('link', { name: 'Ir para a página inicial' }),
+    ).toBeTruthy()
   })
 
   it('shows a friendly message when catalog loading fails', async () => {
+    const erroConsole = vi.spyOn(console, 'error').mockImplementation(() => {})
     mockBuscarCatalogo.mockRejectedValue(new Error('Erro de conexão'))
     renderPadariaPage()
     expect(
@@ -239,7 +243,47 @@ describe('PadariaPage', () => {
         name: 'Não foi possível carregar esta padaria.',
       }),
     ).toBeTruthy()
-    expect(screen.getByText('Erro de conexão')).toBeTruthy()
+    expect(
+      screen.getByText('Verifique sua conexão e tente novamente.'),
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeTruthy()
+    expect(erroConsole).toHaveBeenCalled()
+  })
+
+  it('refaz a busca e permite tentar novamente após erro', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockBuscarCatalogo
+      .mockRejectedValueOnce(new Error('falha técnica'))
+      .mockResolvedValueOnce(catalogo)
+    renderPadariaPage()
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Tentar de novo' }),
+    )
+    expect(
+      await screen.findByRole('heading', { name: 'Pão da Vila' }),
+    ).toBeTruthy()
+  })
+
+  it('does not show the form when the catalog has no products or rules', async () => {
+    mockBuscarCatalogo.mockResolvedValue({ ...catalogo, produtos: [] })
+    renderPadariaPage()
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Esta padaria ainda não configurou o catálogo',
+      }),
+    ).toBeTruthy()
+    expect(screen.queryByLabelText('Tipo de evento')).toBeNull()
+
+    mockBuscarCatalogo.mockResolvedValue({ ...catalogo, regras: [] })
+    cleanup()
+    renderPadariaPage()
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Esta padaria ainda não configurou o catálogo',
+      }),
+    ).toBeTruthy()
   })
 
   it('shows validation errors and blocks progression until each step is valid', async () => {
@@ -446,9 +490,7 @@ describe('PadariaPage', () => {
       target: { value: '0' },
     })
     expect(
-      screen.getByText(
-        'Todos os itens foram removidos. Restaure a sugestão para recuperar as quantidades recomendadas.',
-      ),
+      screen.getByText('Ainda não há um resultado para mostrar.'),
     ).toBeTruthy()
     expect(screen.queryByText('Total geral', { selector: 'p' })).toBeNull()
 
