@@ -365,10 +365,40 @@ describe('PadariaPage', () => {
       screen.getByRole('heading', { name: 'Resumo do evento' }),
     )
     expect(screen.getByText('Aniversário')).toBeTruthy()
-    expect(screen.getByText('2', { selector: 'dd' })).toBeTruthy()
+    expect(screen.getAllByText('2', { selector: 'dd' })).toHaveLength(2)
+    expect(screen.getByText('Custo médio por convidado')).toBeTruthy()
+    expect(screen.getByText('R$ 97,50')).toBeTruthy()
     expect(screen.getByText('3 horas')).toBeTruthy()
     expect(screen.getByText('Não')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Salgados' })).toBeTruthy()
+    expect(
+      screen
+        .getByRole('button', { name: 'Recolher categoria Salgados' })
+        .getAttribute('aria-expanded'),
+    ).toBe('true')
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Recolher categoria Salgados' }),
+    )
+    expect(
+      screen
+        .getByRole('button', { name: 'Expandir categoria Salgados' })
+        .getAttribute('aria-expanded'),
+    ).toBe('false')
+    expect(screen.queryByLabelText('Quantidade de Coxinha')).toBeNull()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Expandir categoria Salgados' }),
+    )
+    expect(
+      screen
+        .getByRole('button', { name: 'Recolher categoria Salgados' })
+        .getAttribute('aria-expanded'),
+    ).toBe('true')
+    expect(screen.getByText('Como calculamos')).toBeTruthy()
+    expect(
+      screen.getByText(
+        'Estimativa. Ajuste conforme o perfil dos seus convidados.',
+      ),
+    ).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Coxinha' })).toBeTruthy()
     expect(
       screen.getByRole('button', {
@@ -420,7 +450,7 @@ describe('PadariaPage', () => {
         'Todos os itens foram removidos. Restaure a sugestão para recuperar as quantidades recomendadas.',
       ),
     ).toBeTruthy()
-    expect(screen.queryByText('Total geral')).toBeNull()
+    expect(screen.queryByText('Total geral', { selector: 'p' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Restaurar sugestão' }))
     expect(

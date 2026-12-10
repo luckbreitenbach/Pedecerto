@@ -1,5 +1,9 @@
 import type { ResultadoCalculo } from './calculo'
 import { formatarQuantidade } from './formatacao'
+import {
+  custoMedioPorConvidado,
+  subtotalPorCategoria,
+} from './resumoResultado'
 
 export type ResumoEventoLeitura = {
   tipoEvento: string
@@ -32,7 +36,9 @@ export function montarTextoLeitura(
 ): string {
   const duracao = formatarQuantidade(resumo.duracaoHoras)
   const linhas = [
-    `Evento ${resumo.tipoEvento}. ${resumo.adultos} adultos e ${resumo.criancas} crianças. Duração de ${duracao} ${
+    `Evento ${resumo.tipoEvento}. ${resumo.adultos} adultos e ${resumo.criancas} crianças, total de ${
+      resumo.adultos + resumo.criancas
+    } convidados. Duração de ${duracao} ${
       resumo.duracaoHoras === 1 ? 'hora' : 'horas'
     }. ${resumo.comRefeicao ? 'Com refeição.' : 'Sem refeição.'}`,
   ]
@@ -58,8 +64,22 @@ export function montarTextoLeitura(
         )} ${unidade}, subtotal ${valorEmReais(item.subtotal)}.`,
       )
     }
+    linhas.push(
+      `Subtotal de ${nome}: ${valorEmReais(
+        subtotalPorCategoria(resultado, categoria),
+      )}.`,
+    )
   }
 
   linhas.push(`Total geral: ${valorEmReais(resultado.total)}.`)
+  linhas.push(
+    `Custo médio por convidado: ${valorEmReais(
+      custoMedioPorConvidado(
+        resultado.total,
+        resumo.adultos,
+        resumo.criancas,
+      ),
+    )}.`,
+  )
   return linhas.join(' ')
 }

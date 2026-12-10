@@ -45,7 +45,7 @@ describe('montarTextoLeitura', () => {
         comRefeicao: false,
       }),
     ).toBe(
-      'Evento Aniversário. 20 adultos e 0 crianças. Duração de 3 horas. Sem refeição. Salgados: Coxinha, 4 centos, subtotal 360 reais. Doces: Brigadeiro, 1,5 centos, subtotal 1 real e 50 centavos. Total geral: 361 reais e 50 centavos.',
+      'Evento Aniversário. 20 adultos e 0 crianças, total de 20 convidados. Duração de 3 horas. Sem refeição. Salgados: Coxinha, 4 centos, subtotal 360 reais. Subtotal de Salgados: 360 reais. Doces: Brigadeiro, 1,5 centos, subtotal 1 real e 50 centavos. Subtotal de Doces: 1 real e 50 centavos. Total geral: 361 reais e 50 centavos. Custo médio por convidado: 18 reais e 8 centavos.',
     )
   })
 })

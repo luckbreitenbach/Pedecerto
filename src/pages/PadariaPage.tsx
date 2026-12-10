@@ -19,6 +19,10 @@ import {
   type ResumoEventoLeitura,
 } from '../lib/leitura'
 import {
+  custoMedioPorConvidado,
+  subtotalPorCategoria,
+} from '../lib/resumoResultado'
+import {
   filtrarCatalogoSelecionado,
   type SelecaoCatalogo,
 } from '../lib/selecaoCatalogo'
@@ -231,6 +235,14 @@ function ConteudoPadaria({ slug }: { slug: string }) {
   const [formulario, setFormulario] = useState<Formulario>(formularioInicial)
   const [resultado, setResultado] = useState<ResultadoCalculo | null>(null)
   const [sugestao, setSugestao] = useState<ResultadoCalculo | null>(null)
+  const [categoriasAbertas, setCategoriasAbertas] = useState<
+    Record<Categoria, boolean>
+  >({
+    salgado: true,
+    doce: true,
+    bolo: true,
+    bebida: true,
+  })
   const [anuncio, setAnuncio] = useState('')
   const [leituraDisponivel] = useState(detectarLeituraDisponivel)
   const [velocidadeLeitura, setVelocidadeLeitura] =
@@ -406,6 +418,12 @@ function ConteudoPadaria({ slug }: { slug: string }) {
     )
     setResultado(novoResultado)
     setSugestao(novoResultado)
+    setCategoriasAbertas({
+      salgado: true,
+      doce: true,
+      bolo: true,
+      bebida: true,
+    })
     const quantidadeItens = novoResultado.itens.length
     setAnuncio(
       `Resultado pronto: ${quantidadeItens} ${
@@ -443,6 +461,12 @@ function ConteudoPadaria({ slug }: { slug: string }) {
     pararLeitura()
     setResultado(null)
     setSugestao(null)
+    setCategoriasAbertas({
+      salgado: true,
+      doce: true,
+      bolo: true,
+      bebida: true,
+    })
     setFormulario((atual) => ({ ...atual, etapa: 1, erros: {} }))
     setAnuncio('')
   }
@@ -725,6 +749,37 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                   montarTextoLeitura(resultado, resumoLeitura),
                   'Ouvir resultado',
                 )}
+                <dl className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="rounded-xl border border-slate-600/70 bg-[#0F172A] p-4">
+                    <dt className="text-sm text-slate-400">Total geral</dt>
+                    <dd className="mt-1 text-xl font-bold text-[#38BDF8]">
+                      {formatarMoeda(resultado.total)}
+                    </dd>
+                  </div>
+                  <div className="rounded-xl border border-slate-600/70 bg-[#0F172A] p-4">
+                    <dt className="text-sm text-slate-400">Convidados</dt>
+                    <dd className="mt-1 text-xl font-bold">
+                      {formatarQuantidade(
+                        Number(formulario.dados.adultos) +
+                          Number(formulario.dados.criancas),
+                      )}
+                    </dd>
+                  </div>
+                  <div className="rounded-xl border border-slate-600/70 bg-[#0F172A] p-4">
+                    <dt className="text-sm text-slate-400">
+                      Custo médio por convidado
+                    </dt>
+                    <dd className="mt-1 text-xl font-bold">
+                      {formatarMoeda(
+                        custoMedioPorConvidado(
+                          resultado.total,
+                          Number(formulario.dados.adultos),
+                          Number(formulario.dados.criancas),
+                        ),
+                      )}
+                    </dd>
+                  </div>
+                </dl>
                 <dl className="mt-5 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
                   <div>
                     <dt className="text-slate-400">Tipo de evento</dt>
@@ -774,11 +829,54 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                     (item) => item.produto.categoria === categoria,
                   )
                   if (itens.length === 0) return null
+                  const subtotal = subtotalPorCategoria(resultado, categoria)
+                  const quantidadeOpcoes =
+                    estado.status === 'carregado'
+                      ? estado.catalogo.produtos.filter(
+                          (produto) =>
+                            produto.ativo &&
+                            produto.categoria === categoria,
+                        ).length
+                      : 0
+                  const aberta = categoriasAbertas[categoria]
 
                   return (
                     <section key={categoria} aria-label={nome}>
-                      <h3 className="mb-3 text-lg font-bold">{nome}</h3>
-                      <ul className="grid min-w-0 gap-3">
+                      <h3 aria-label={nome} className="text-lg font-bold">
+                        <button
+                          type="button"
+                          aria-expanded={aberta}
+                          aria-controls={`grupo-${categoria}`}
+                          aria-label={`${aberta ? 'Recolher' : 'Expandir'} categoria ${nome}`}
+                          onClick={() =>
+                            setCategoriasAbertas((atuais) => ({
+                              ...atuais,
+                              [categoria]: !atuais[categoria],
+                            }))
+                          }
+                          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#1E293B] px-4 py-3 text-left text-slate-100 outline-none focus:border-[#38BDF8] focus:ring-2 focus:ring-[#38BDF8]/30"
+                        >
+                          <span>{nome}</span>
+                          <span className="flex items-center gap-3">
+                            <span className="text-base font-semibold text-[#38BDF8]">
+                              {formatarMoeda(subtotal)}
+                            </span>
+                            <span aria-hidden="true" className="text-xl">
+                              {aberta ? '−' : '+'}
+                            </span>
+                          </span>
+                        </button>
+                      </h3>
+                      {quantidadeOpcoes > 1 && (
+                        <p className="mt-2 text-sm text-slate-300">
+                          Demanda dividida entre {quantidadeOpcoes} opções
+                        </p>
+                      )}
+                      {aberta && (
+                      <ul
+                        id={`grupo-${categoria}`}
+                        className="mt-3 grid min-w-0 gap-3"
+                      >
                         {itens.map((item) => (
                           <li key={item.produto.id} className="min-w-0">
                             <article className="min-w-0 rounded-2xl border border-slate-700 bg-[#1E293B] p-5">
@@ -877,10 +975,30 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                           </li>
                         ))}
                       </ul>
+                      )}
                     </section>
                   )
                 })}
               </div>
+
+              <details className="mt-6 rounded-2xl border border-slate-700 bg-[#1E293B] p-5">
+                <summary className="min-h-11 cursor-pointer font-semibold text-slate-100 outline-none focus:underline">
+                  Como calculamos
+                </summary>
+                <div className="mt-3 space-y-2 text-sm text-slate-300">
+                  <p>
+                    Cada criança conta como 60% de um adulto. Adicionamos uma
+                    margem de segurança de 8%.
+                  </p>
+                  <p>
+                    Eventos mais longos consomem mais, e os resultados são
+                    arredondados para o que a padaria vende, como meio cento.
+                  </p>
+                  <p className="font-semibold text-slate-100">
+                    Estimativa. Ajuste conforme o perfil dos seus convidados.
+                  </p>
+                </div>
+              </details>
 
               {resultado.itens.length === 0 ? (
                 <p className="mt-6 rounded-2xl border border-slate-700 bg-[#1E293B] p-5 text-slate-300">
