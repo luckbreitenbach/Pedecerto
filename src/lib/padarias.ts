@@ -16,6 +16,85 @@ export type PadariaCatalogo = {
   regras: RegraConsumo[]
 }
 
+const padariaFicticia: Padaria = {
+  id: '00000000-0000-4000-8000-000000000001',
+  nome: 'Padaria Fictícia Demo',
+  slug: 'ficticia',
+  whatsapp: null,
+}
+
+export function criarCatalogoFicticio(): PadariaCatalogo {
+  const padariaId = padariaFicticia.id
+  const produtos: Produto[] = [
+    {
+      id: 'demo-salgado-coxinha',
+      padaria_id: padariaId,
+      nome: 'Coxinha de frango',
+      categoria: 'salgado',
+      rendimento: 100,
+      passo: 0.5,
+      preco: 90,
+      ativo: true,
+    },
+    {
+      id: 'demo-salgado-risole',
+      padaria_id: padariaId,
+      nome: 'Risole de carne',
+      categoria: 'salgado',
+      rendimento: 100,
+      passo: 0.5,
+      preco: 95,
+      ativo: true,
+    },
+    {
+      id: 'demo-doce-brigadeiro',
+      padaria_id: padariaId,
+      nome: 'Brigadeiro',
+      categoria: 'doce',
+      rendimento: 100,
+      passo: 0.5,
+      preco: 110,
+      ativo: true,
+    },
+    {
+      id: 'demo-bolo-chocolate',
+      padaria_id: padariaId,
+      nome: 'Bolo de chocolate',
+      categoria: 'bolo',
+      rendimento: 10,
+      passo: 1,
+      preco: 130,
+      ativo: true,
+    },
+    {
+      id: 'demo-bebida-refrigerante',
+      padaria_id: padariaId,
+      nome: 'Refrigerante 2L',
+      categoria: 'bebida',
+      rendimento: 4,
+      passo: 1,
+      preco: 12,
+      ativo: true,
+    },
+  ]
+
+  const regras: RegraConsumo[] = [
+    ['salgado', 12, 5],
+    ['doce', 6, 4],
+    ['bolo', 1, 1],
+    ['bebida', 2, 2],
+  ].map(([categoria, semRefeicao, comRefeicao]) => ({
+    id: `demo-regra-${categoria}`,
+    padaria_id: padariaId,
+    tipo_evento: 'aniversario',
+    categoria: categoria as Categoria,
+    fator_adulto_sem_refeicao: semRefeicao as number,
+    fator_adulto_com_refeicao: comRefeicao as number,
+  }))
+
+  return { padaria: padariaFicticia, produtos, regras }
+}
+
 export async function listarPadarias(): Promise<Padaria[]> {
   const { data, error } = await getSupabaseClient()
     .from('padarias')
@@ -32,6 +111,10 @@ export async function listarPadarias(): Promise<Padaria[]> {
 export async function buscarCatalogoPadaria(
   slug: string,
 ): Promise<PadariaCatalogo | null> {
+  if (slug === 'ficticia') {
+    return criarCatalogoFicticio()
+  }
+
   const supabase = getSupabaseClient()
   const { data: padaria, error: erroPadaria } = await supabase
     .from('padarias')

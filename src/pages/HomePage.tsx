@@ -11,6 +11,12 @@ export function HomePage() {
         Acesse o link da sua padaria para começar a montar um orçamento para o
         seu evento.
       </p>
+      <a
+        href="/ficticia"
+        className="mt-6 inline-flex min-h-12 items-center rounded-xl bg-[#38BDF8] px-5 font-semibold text-slate-950"
+      >
+        Abrir padaria fictícia para demonstração
+      </a>
     </section>
   )
 }
