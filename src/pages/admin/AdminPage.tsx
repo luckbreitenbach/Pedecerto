@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Link,
   NavLink,
@@ -9,6 +9,10 @@ import {
 } from 'react-router-dom'
 import { useAuth } from '../../lib/AuthProvider'
 import { usePadariaDoDono, type PadariaDoDono } from './usePadariaDoDono'
+
+const ProdutosPage = lazy(() =>
+  import('./ProdutosPage').then(({ ProdutosPage }) => ({ default: ProdutosPage })),
+)
 
 const navItems = [
   { to: '/admin', label: 'Início', end: true },
@@ -248,7 +252,21 @@ export function AdminPage() {
         >
           <Routes>
             <Route index element={<Inicio padaria={padaria.padaria} />} />
-            <Route path="/produtos" element={<EmConstrucao titulo="Produtos" />} />
+            <Route
+              path="/produtos"
+              element={
+                <Suspense
+                  fallback={
+                    <section role="status" aria-live="polite">
+                      <PageTitle title="Produtos" />
+                      <p className="text-slate-300">Carregando produtos...</p>
+                    </section>
+                  }
+                >
+                  <ProdutosPage padariaId={padaria.padaria.id} />
+                </Suspense>
+              }
+            />
             <Route path="/regras" element={<EmConstrucao titulo="Regras" />} />
             <Route path="/pedidos" element={<EmConstrucao titulo="Pedidos" />} />
             <Route path="*" element={<PaginaNaoEncontrada />} />
