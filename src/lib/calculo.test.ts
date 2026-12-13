@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ajustarQuantidade,
   calcular,
+  filtrarProdutosAtivosParaCalculo,
   recalcularTotais,
   type ProdutoCalculo,
   type RegraConsumo,
@@ -88,6 +89,72 @@ function quantidadesPorCategoria(
 }
 
 describe('calcular', () => {
+  it('filtra produtos inativos antes de usar o produto no cálculo', () => {
+    const resultado = filtrarProdutosAtivosParaCalculo(
+      [...produtosExemplo, {
+        ...produtosExemplo[0],
+        id: 'salgado-inativo',
+        ativo: false,
+      }],
+      'salgado',
+    )
+
+    expect(resultado.map((produto) => produto.id)).toEqual(['salgado-1'])
+  })
+
+  it('usa rendimento e passo de bolo de 1 kg e bebida de 2 L', () => {
+    const produtos = [
+      {
+        ...produtosExemplo[0],
+        id: 'bolo-1kg',
+        nome: 'Bolo de 1 kg',
+        categoria: 'bolo',
+        rendimento: 10,
+        passo: 1,
+        preco: 100,
+        ativo: true,
+      },
+      {
+        ...produtosExemplo[0],
+        id: 'bebida-2l',
+        nome: 'Refrigerante 2 L',
+        categoria: 'bebida',
+        rendimento: 4,
+        passo: 1,
+        preco: 12,
+        ativo: true,
+      },
+    ]
+    const resultado = calcular(
+      entradaBase,
+      [
+        { categoria: 'bolo', fator_adulto_sem_refeicao: 1, fator_adulto_com_refeicao: 1 },
+        { categoria: 'bebida', fator_adulto_sem_refeicao: 1, fator_adulto_com_refeicao: 1 },
+      ],
+      produtos,
+    )
+
+    expect(resultado.itens.find((item) => item.produto.id === 'bolo-1kg')?.quantidade).toBe(3)
+    expect(resultado.itens.find((item) => item.produto.id === 'bebida-2l')?.quantidade).toBe(6)
+  })
+
+  it('arredonda para cima quando o passo é maior que a demanda', () => {
+    const resultado = calcular(
+      { adultos: 1, criancas: 0, comRefeicao: false, duracaoHoras: 3 },
+      [{ categoria: 'bebida', fator_adulto_sem_refeicao: 1, fator_adulto_com_refeicao: 1 }],
+      [{
+        ...produtosExemplo[0],
+        id: 'bebida-passo-grande',
+        categoria: 'bebida',
+        rendimento: 4,
+        passo: 2,
+        preco: 12,
+        ativo: true,
+      }],
+    )
+
+    expect(resultado.itens[0].quantidade).toBe(2)
+  })
   it('calcula as quantidades sem refeição para 20 adultos e 3 horas', () => {
     const resultado = calcular(entradaBase, regrasExemplo, produtosExemplo)
 

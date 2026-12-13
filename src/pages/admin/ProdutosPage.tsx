@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { formatarMoeda, formatarQuantidade } from '../../lib/formatacao'
 import { contarPorCategoria, filtrarProdutos, ordenarProdutos } from '../../lib/produtos'
 import type {
@@ -51,6 +52,10 @@ function PageTitle({ title, description }: { title: string; description?: string
 }
 
 export function ProdutosPage({ padariaId }: Props) {
+  const location = useLocation()
+  const estadoNavegacao = location.state as
+    | { mensagem?: string; destaqueId?: string | null }
+    | null
   const [estado, setEstado] = useState<EstadoProdutos>({
     status: 'carregando',
     produtos: [],
@@ -197,6 +202,20 @@ export function ProdutosPage({ padariaId }: Props) {
         description="Gerencie os produtos disponíveis nos orçamentos."
       />
 
+      <div className="mb-5 flex items-center justify-between gap-3">
+        {estadoNavegacao?.mensagem ? (
+          <p role="status" aria-live="polite" className="rounded-lg border border-emerald-500/50 bg-emerald-950/30 px-3 py-2 text-sm text-emerald-100">
+            {estadoNavegacao.mensagem}
+          </p>
+        ) : <span />}
+        <Link
+          to="/admin/produtos/novo"
+          className="min-h-12 shrink-0 inline-flex items-center rounded-lg bg-[#38BDF8] px-5 font-bold text-slate-950"
+        >
+          Cadastrar produto
+        </Link>
+      </div>
+
       {erroOperacao && (
         <p role="alert" className="mb-4 rounded-lg border border-red-500/50 bg-red-950/40 p-3 text-red-100">
           {erroOperacao}
@@ -285,12 +304,12 @@ export function ProdutosPage({ padariaId }: Props) {
       {produtos.length === 0 ? (
         <div className="rounded-2xl border border-slate-700 bg-[#1E293B] p-6 text-center">
           <p className="text-slate-300">Nenhum produto cadastrado.</p>
-          <button
-            type="button"
-            className="mt-5 min-h-12 rounded-lg bg-[#38BDF8] px-5 font-bold text-slate-950"
+          <Link
+            to="/admin/produtos/novo"
+            className="mt-5 inline-flex min-h-12 items-center justify-center rounded-lg bg-[#38BDF8] px-5 font-bold text-slate-950"
           >
             Cadastrar primeiro produto
-          </button>
+          </Link>
         </div>
       ) : filtrados.length === 0 ? (
         <div className="rounded-2xl border border-slate-700 bg-[#1E293B] p-6">
@@ -312,8 +331,15 @@ export function ProdutosPage({ padariaId }: Props) {
             </thead>
             <tbody className="divide-y divide-slate-700 bg-slate-900">
               {filtrados.map((produto) => (
-                <tr key={produto.id}>
-                  <th scope="row" className="px-4 py-4 font-semibold">{produto.nome}</th>
+                <tr
+                  key={produto.id}
+                  className={estadoNavegacao?.destaqueId === produto.id ? 'bg-sky-950/50 ring-2 ring-inset ring-sky-400' : ''}
+                >
+                  <th scope="row" className="px-4 py-4 font-semibold">
+                    <Link to={`/admin/produtos/${produto.id}`} className="underline decoration-slate-500 underline-offset-4">
+                      {produto.nome}
+                    </Link>
+                  </th>
                   <td className="px-4 py-4">{rotulosCategoria[produto.categoria]}</td>
                   <td className="px-4 py-4">{formatarMoeda(produto.preco)}</td>
                   <td className="px-4 py-4">{formatarQuantidade(produto.rendimento)}</td>
@@ -332,10 +358,21 @@ export function ProdutosPage({ padariaId }: Props) {
       ) : (
         <div className="grid gap-3">
           {filtrados.map((produto) => (
-            <article key={produto.id} className="rounded-2xl border border-slate-700 bg-[#1E293B] p-4">
+            <article
+              key={produto.id}
+              className={`rounded-2xl border p-4 ${
+                estadoNavegacao?.destaqueId === produto.id
+                  ? 'border-sky-400 bg-sky-950/40 ring-2 ring-sky-400'
+                  : 'border-slate-700 bg-[#1E293B]'
+              }`}
+            >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="font-bold">{produto.nome}</h2>
+                  <h2 className="font-bold">
+                    <Link to={`/admin/produtos/${produto.id}`} className="underline decoration-slate-500 underline-offset-4">
+                      {produto.nome}
+                    </Link>
+                  </h2>
                   <p className="mt-1 text-sm text-slate-300">{rotulosCategoria[produto.categoria]}</p>
                 </div>
                 {interruptor(produto)}

@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import type { Produto } from './produtos'
 import {
   contarPorCategoria,
+  detectarNomeDuplicado,
   filtrarProdutos,
   normalizarTexto,
   ordenarProdutos,
+  parseDecimalPtBr,
+  validarFormularioProduto,
 } from './produtos'
 
 function produto(overrides: Partial<Produto> = {}): Produto {
@@ -67,5 +70,42 @@ describe('funcoes de produtos', () => {
       bolo: { total: 0, ativos: 0 },
       bebida: { total: 2, ativos: 1 },
     })
+  })
+
+  it('aceita decimais brasileiros e rejeita entradas invalidas', () => {
+    expect(parseDecimalPtBr('0,5')).toBe(0.5)
+    expect(parseDecimalPtBr('0.5')).toBe(0.5)
+    expect(parseDecimalPtBr('1.234,56')).toBe(1234.56)
+    expect(parseDecimalPtBr('texto')).toBeNull()
+    expect(parseDecimalPtBr('-1')).toBeNull()
+    expect(parseDecimalPtBr('NaN')).toBeNull()
+    expect(parseDecimalPtBr('Infinity')).toBeNull()
+  })
+
+  it('valida nome, limites e numeros do formulario', () => {
+    const resultado = validarFormularioProduto({
+      nome: 'A',
+      categoria: 'bebida',
+      rendimentoTexto: '100001',
+      passoTexto: '-0,5',
+      precoTexto: '100000',
+      ativo: true,
+    })
+
+    expect(resultado.dados).toBeNull()
+    expect(resultado.erros.nome).toBeTruthy()
+    expect(resultado.erros.rendimento).toBeTruthy()
+    expect(resultado.erros.passo).toBeTruthy()
+    expect(resultado.erros.preco).toBeTruthy()
+  })
+
+  it('detecta nome duplicado ignorando acentos maiusculas e o proprio id', () => {
+    const produtos = [
+      produto({ id: '1', nome: 'Café Especial' }),
+      produto({ id: '2', nome: 'Brigadeiro' }),
+    ]
+
+    expect(detectarNomeDuplicado(produtos, 'CAFE especial')).toBe(true)
+    expect(detectarNomeDuplicado(produtos, 'café especial', '1')).toBe(false)
   })
 })

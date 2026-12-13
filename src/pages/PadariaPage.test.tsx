@@ -35,7 +35,6 @@ const catalogo: PadariaCatalogo = {
   produtos: [
     {
       id: 'product-1',
-      padaria_id: 'bakery-1',
       nome: 'Coxinha',
       categoria: 'salgado',
       rendimento: 10,

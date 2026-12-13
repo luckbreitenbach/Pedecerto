@@ -13,6 +13,9 @@ import { usePadariaDoDono, type PadariaDoDono } from './usePadariaDoDono'
 const ProdutosPage = lazy(() =>
   import('./ProdutosPage').then(({ ProdutosPage }) => ({ default: ProdutosPage })),
 )
+const ProdutoFormPage = lazy(() =>
+  import('./ProdutoFormPage').then(({ ProdutoFormPage }) => ({ default: ProdutoFormPage })),
+)
 
 const navItems = [
   { to: '/admin', label: 'Início', end: true },
@@ -264,6 +267,22 @@ export function AdminPage() {
                   }
                 >
                   <ProdutosPage padariaId={padaria.padaria.id} />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/produtos/novo"
+              element={
+                <Suspense fallback={<p role="status" aria-live="polite">Carregando formulário...</p>}>
+                  <ProdutoFormPage padariaId={padaria.padaria.id} />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/produtos/:id"
+              element={
+                <Suspense fallback={<p role="status" aria-live="polite">Carregando formulário...</p>}>
+                  <ProdutoFormPage padariaId={padaria.padaria.id} />
                 </Suspense>
               }
             />

@@ -38,6 +38,15 @@ export type ResultadoCalculo = {
   total: number
 }
 
+export function filtrarProdutosAtivosParaCalculo(
+  produtos: ProdutoCalculo[],
+  categoria: string,
+): ProdutoCalculo[] {
+  return produtos.filter(
+    (produto) => produto.ativo && produto.categoria === categoria,
+  )
+}
+
 export function recalcularTotais(itens: ItemCalculado[]): ResultadoCalculo {
   const itensAtualizados = itens.map((item) => ({
     ...item,
@@ -102,8 +111,9 @@ export function calcular(
   const itens: ItemCalculado[] = []
 
   for (const regra of regras) {
-    const produtosAtivos = produtos.filter(
-      (produto) => produto.ativo && produto.categoria === regra.categoria,
+    const produtosAtivos = filtrarProdutosAtivosParaCalculo(
+      produtos,
+      regra.categoria,
     )
     if (produtosAtivos.length === 0) continue
 

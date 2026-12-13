@@ -1,5 +1,6 @@
 -- Execute no SQL Editor depois de criar o usuário B no painel de Authentication.
--- Substitua 'usuario-b-teste@exemplo.com' pelo e-mail real do usuário B.
+-- Substitua 'EMAIL_DO_USUARIO_B_AQUI' pelo e-mail real do usuário B.
+-- Pode executar duas vezes; a padaria, produto e regra serão reutilizados.
 
 do $$
 declare
@@ -8,7 +9,7 @@ declare
 begin
   select id into usuario_b
   from auth.users
-  where email = 'usuario-b-teste@exemplo.com';
+  where email = 'EMAIL_DO_USUARIO_B_AQUI';
 
   if usuario_b is null then
     raise exception 'Usuário B não encontrado. Substitua o marcador pelo e-mail criado no Auth.';
@@ -36,7 +37,7 @@ begin
     select 1
     from public.produtos
     where padaria_id = padaria_b
-      and nome = 'Produto Isolamento'
+      and nome like 'TESTE-ISOLAMENTO%'
   ) then
     insert into public.produtos (
       padaria_id,
@@ -49,7 +50,7 @@ begin
     )
     values (
       padaria_b,
-      'Produto Isolamento',
+      'TESTE-ISOLAMENTO Produto B',
       'salgado',
       10,
       1,

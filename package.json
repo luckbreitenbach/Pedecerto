@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "preview": "vite preview",
+    "isolamento:preparar": "tsx scripts/preparar-isolamento.ts",
     "verificar-isolamento": "tsx scripts/verificar-isolamento.ts"
   },
   "dependencies": {

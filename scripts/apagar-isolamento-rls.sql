@@ -5,10 +5,21 @@ where orcamento_id in (
   select id
   from public.orcamentos
   where nome_cliente = 'TESTE-ISOLAMENTO'
+     or padaria_id in (
+       select id
+       from public.padarias
+       where slug = 'teste-isolamento'
+     )
 );
 
 delete from public.orcamentos
 where nome_cliente = 'TESTE-ISOLAMENTO';
+delete from public.orcamentos
+where padaria_id in (
+  select id
+  from public.padarias
+  where slug = 'teste-isolamento'
+);
 
 delete from public.regras_consumo
 where padaria_id in (

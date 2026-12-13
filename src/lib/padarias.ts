@@ -8,11 +8,15 @@ export type Padaria = Pick<
 >
 
 export type Produto = Database['public']['Tables']['produtos']['Row']
+export type ProdutoPublico = Pick<
+  Produto,
+  'id' | 'nome' | 'categoria' | 'rendimento' | 'passo' | 'preco' | 'ativo'
+>
 export type RegraConsumo = Database['public']['Tables']['regras_consumo']['Row']
 
 export type PadariaCatalogo = {
   padaria: Padaria
-  produtos: Produto[]
+  produtos: ProdutoPublico[]
   regras: RegraConsumo[]
 }
 
@@ -133,7 +137,7 @@ export async function buscarCatalogoPadaria(
   const [resultadoProdutos, resultadoRegras] = await Promise.all([
     supabase
       .from('produtos')
-      .select('*')
+      .select('id, nome, categoria, rendimento, passo, preco, ativo')
       .eq('padaria_id', padaria.id)
       .eq('ativo', true)
       .order('categoria')

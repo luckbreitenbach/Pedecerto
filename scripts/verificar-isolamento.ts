@@ -25,8 +25,25 @@ const missing = required
   .map(([name]) => name)
 
 if (missing.length > 0) {
-  console.error(`Variáveis ausentes: ${missing.join(', ')}`)
-  console.error('NÃO EXECUTADO: faltam variáveis')
+  for (const nome of missing) {
+    console.log(`NÃO EXECUTADO - variável ausente: ${nome}`)
+  }
+  const verificacoes = [
+    'Dono A consegue inserir produto na padaria A',
+    'Dono A consegue editar produto na padaria A',
+    'Dono A consegue desativar produto na padaria A',
+    'Usuário B não insere produto na padaria A',
+    'Usuário B não altera produtos da padaria A',
+    'Usuário B não apaga produtos da padaria A',
+    'Usuário anônimo não insere produtos',
+    'Usuário anônimo não altera produtos',
+    'Usuário anônimo não apaga produtos',
+    'Usuário anônimo insere orçamento e item válidos',
+    'Usuário anônimo não mistura orçamento da padaria A com produto da padaria B',
+  ]
+  for (const verificacao of verificacoes) {
+    console.log(`NÃO EXECUTADO - ${verificacao}`)
+  }
   process.exit(1)
 }
 
@@ -103,12 +120,86 @@ async function main() {
     process.exit(1)
   }
 
+  const nomeProdutoTeste = `TESTE-ISOLAMENTO-${crypto.randomUUID()}`
+  const { data: produtoCriadoA, error: erroCriacaoProdutoA } = await supabaseA
+    .from('produtos')
+    .insert({
+      padaria_id: padariaA.id,
+      nome: nomeProdutoTeste,
+      categoria: 'bebida',
+      rendimento: 4,
+      passo: 1,
+      preco: 12,
+      ativo: true,
+    })
+    .select('id')
+    .maybeSingle()
+
+  imprimir(
+    'Dono A consegue inserir produto na padaria A',
+    !erroCriacaoProdutoA && Boolean(produtoCriadoA) ? 'PASSOU' : 'FALHOU',
+  )
+
+  let produtoAlteradoA = false
+  if (produtoCriadoA) {
+    const { data: resultadoEdicaoA, error: erroEdicaoA } = await supabaseA
+      .from('produtos')
+      .update({ nome: `${nomeProdutoTeste}-EDITADO`, preco: 13 })
+      .eq('id', produtoCriadoA.id)
+      .eq('padaria_id', padariaA.id)
+      .select('id')
+
+    produtoAlteradoA =
+      !erroEdicaoA && Boolean(resultadoEdicaoA && resultadoEdicaoA.length > 0)
+  }
+  imprimir(
+    'Dono A consegue editar produto na padaria A',
+    produtoAlteradoA ? 'PASSOU' : 'FALHOU',
+  )
+
+  let produtoDesativadoA = false
+  if (produtoCriadoA) {
+    const { data: resultadoDesativacaoA, error: erroDesativacaoA } = await supabaseA
+      .from('produtos')
+      .update({ ativo: false })
+      .eq('id', produtoCriadoA.id)
+      .eq('padaria_id', padariaA.id)
+      .select('id')
+
+    produtoDesativadoA =
+      !erroDesativacaoA &&
+      Boolean(resultadoDesativacaoA && resultadoDesativacaoA.length > 0)
+  }
+  imprimir(
+    'Dono A consegue desativar produto na padaria A',
+    produtoDesativadoA ? 'PASSOU' : 'FALHOU',
+  )
+
   await supabaseA.auth.signOut()
 
   await signIn(
     supabaseB,
     process.env.TEST_USER_B_EMAIL!,
     process.env.TEST_USER_B_PASSWORD!,
+  )
+
+  const { data: produtoInseridoPorB, error: erroInsercaoPorB } = await supabaseB
+    .from('produtos')
+    .insert({
+      padaria_id: padariaA.id,
+      nome: 'TESTE-ISOLAMENTO-INSERIDO-POR-B',
+      categoria: 'bebida',
+      rendimento: 4,
+      passo: 1,
+      preco: 12,
+      ativo: true,
+    })
+    .select('id')
+    .maybeSingle()
+
+  imprimir(
+    'Usuário B não insere produto na padaria A',
+    Boolean(erroInsercaoPorB) || !produtoInseridoPorB ? 'PASSOU' : 'FALHOU',
   )
 
   const { data: orcamentosVazados, error: erroLeitura } = await supabaseB
@@ -177,6 +268,54 @@ async function main() {
   const supabaseAnonimo = createClient(url!, anonKey!)
   const orcamentoAnonimoId = crypto.randomUUID()
   const itemAnonimoId = crypto.randomUUID()
+
+  const { data: produtoInseridoAnonimo, error: erroInsercaoAnonima } =
+    await supabaseAnonimo
+      .from('produtos')
+      .insert({
+        padaria_id: padariaA.id,
+        nome: 'TESTE-ISOLAMENTO-INSERIDO-ANONIMO',
+        categoria: 'bebida',
+        rendimento: 4,
+        passo: 1,
+        preco: 12,
+        ativo: true,
+      })
+      .select('id')
+      .maybeSingle()
+
+  imprimir(
+    'Usuário anônimo não insere produtos',
+    Boolean(erroInsercaoAnonima) || !produtoInseridoAnonimo ? 'PASSOU' : 'FALHOU',
+  )
+
+  let alteracaoAnonimaBloqueada = true
+  let exclusaoAnonimaBloqueada = true
+  if (produtoCriadoA) {
+    const { data: produtoAlteradoAnonimo } = await supabaseAnonimo
+      .from('produtos')
+      .update({ nome: 'ALTERADO-POR-ANONIMO' })
+      .eq('id', produtoCriadoA.id)
+      .select('id')
+    alteracaoAnonimaBloqueada =
+      !produtoAlteradoAnonimo || produtoAlteradoAnonimo.length === 0
+
+    const { data: produtoApagadoAnonimo } = await supabaseAnonimo
+      .from('produtos')
+      .delete()
+      .eq('id', produtoCriadoA.id)
+      .select('id')
+    exclusaoAnonimaBloqueada =
+      !produtoApagadoAnonimo || produtoApagadoAnonimo.length === 0
+  }
+  imprimir(
+    'Usuário anônimo não altera produtos',
+    alteracaoAnonimaBloqueada ? 'PASSOU' : 'FALHOU',
+  )
+  imprimir(
+    'Usuário anônimo não apaga produtos',
+    exclusaoAnonimaBloqueada ? 'PASSOU' : 'FALHOU',
+  )
 
   const { data: padariaB, error: erroPadariaB } = await supabaseAnonimo
     .from('padarias')
@@ -268,10 +407,40 @@ where orcamento_id in (
   select id
   from public.orcamentos
   where nome_cliente = 'TESTE-ISOLAMENTO'
+     or padaria_id in (
+       select id
+       from public.padarias
+       where slug = 'teste-isolamento'
+     )
 );
 
 delete from public.orcamentos
-where nome_cliente = 'TESTE-ISOLAMENTO';`
+where nome_cliente = 'TESTE-ISOLAMENTO';
+
+delete from public.orcamentos
+where padaria_id in (
+  select id
+  from public.padarias
+  where slug = 'teste-isolamento'
+);
+
+delete from public.regras_consumo
+where padaria_id in (
+  select id
+  from public.padarias
+  where slug = 'teste-isolamento'
+);
+
+delete from public.produtos
+where nome like 'TESTE-ISOLAMENTO%'
+   or padaria_id in (
+     select id
+     from public.padarias
+     where slug = 'teste-isolamento'
+   );
+
+delete from public.padarias
+where slug = 'teste-isolamento';`
 
 function imprimirInstrucaoLimpeza() {
   console.log('Limpeza no SQL Editor (itens primeiro, depois orçamentos):')
@@ -279,7 +448,11 @@ function imprimirInstrucaoLimpeza() {
 }
 
 main()
-  .catch(() => console.error('FALHOU - Erro de execução da verificação'))
+  .catch(() =>
+    console.error(
+      'NÃO EXECUTADO - login ou preparação falhou',
+    ),
+  )
   .finally(async () => {
     await supabaseA.auth.signOut()
     await supabaseB.auth.signOut()
