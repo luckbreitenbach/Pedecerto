@@ -16,6 +16,9 @@ const ProdutosPage = lazy(() =>
 const ProdutoFormPage = lazy(() =>
   import('./ProdutoFormPage').then(({ ProdutoFormPage }) => ({ default: ProdutoFormPage })),
 )
+const RegrasPage = lazy(() =>
+  import('./RegrasPage').then(({ RegrasPage }) => ({ default: RegrasPage })),
+)
 
 const navItems = [
   { to: '/admin', label: 'Início', end: true },
@@ -286,7 +289,21 @@ export function AdminPage() {
                 </Suspense>
               }
             />
-            <Route path="/regras" element={<EmConstrucao titulo="Regras" />} />
+            <Route
+              path="/regras"
+              element={
+                <Suspense
+                  fallback={
+                    <section role="status" aria-live="polite">
+                      <PageTitle title="Regras de consumo" />
+                      <p className="text-slate-300">Carregando regras...</p>
+                    </section>
+                  }
+                >
+                  <RegrasPage padariaId={padaria.padaria.id} />
+                </Suspense>
+              }
+            />
             <Route path="/pedidos" element={<EmConstrucao titulo="Pedidos" />} />
             <Route path="*" element={<PaginaNaoEncontrada />} />
           </Routes>
