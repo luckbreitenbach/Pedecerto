@@ -54,3 +54,39 @@ export function podeExcluirEventos(
 ): boolean {
   return quantidadeEventos > 1
 }
+
+export function construirLinhasUpsertEvento(
+  padariaId: string,
+  tipoEvento: string,
+  rotulo: string,
+  fatores: readonly FatoresCategoria[],
+): Array<FatoresCategoria & {
+  padaria_id: string
+  tipo_evento: string
+  rotulo: string
+}> {
+  const categorias: FatoresCategoria['categoria'][] = [
+    'salgado',
+    'doce',
+    'bolo',
+    'bebida',
+  ]
+  return categorias.map((categoria) => {
+    const fator = fatores.find((item) => item.categoria === categoria)
+    return {
+      padaria_id: padariaId,
+      tipo_evento: tipoEvento,
+      rotulo,
+      categoria,
+      fator_adulto_sem_refeicao: fator?.fator_adulto_sem_refeicao ?? 0,
+      fator_adulto_com_refeicao: fator?.fator_adulto_com_refeicao ?? 0,
+    }
+  })
+}
+
+export function filtrosExclusaoEvento(
+  padariaId: string,
+  tipoEvento: string,
+): { padaria_id: string; tipo_evento: string } {
+  return { padaria_id: padariaId, tipo_evento: tipoEvento }
+}

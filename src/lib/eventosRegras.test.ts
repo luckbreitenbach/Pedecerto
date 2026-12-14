@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  construirLinhasUpsertEvento,
   duplicarRegrasEvento,
+  filtrosExclusaoEvento,
   normalizarNomeEvento,
   podeExcluirEventos,
 } from './eventosRegras'
@@ -38,5 +40,26 @@ describe('gestão de eventos das regras', () => {
   it('impede excluir o último evento', () => {
     expect(podeExcluirEventos(1)).toBe(false)
     expect(podeExcluirEventos(2)).toBe(true)
+  })
+
+  it('usa padaria_id e evento seguros no upsert e na exclusao', () => {
+    const linhas = construirLinhasUpsertEvento(
+      'padaria-da-conta',
+      'churrasco_corporativo',
+      'Churrasco corporativo',
+      [
+        { categoria: 'salgado', fator_adulto_sem_refeicao: 18, fator_adulto_com_refeicao: 12 },
+        { categoria: 'doce', fator_adulto_sem_refeicao: 6, fator_adulto_com_refeicao: 4 },
+        { categoria: 'bolo', fator_adulto_sem_refeicao: 1, fator_adulto_com_refeicao: 1 },
+        { categoria: 'bebida', fator_adulto_sem_refeicao: 2, fator_adulto_com_refeicao: 1 },
+      ],
+    )
+
+    expect(linhas).toHaveLength(4)
+    expect(linhas.every((linha) => linha.padaria_id === 'padaria-da-conta')).toBe(true)
+    expect(filtrosExclusaoEvento('padaria-da-conta', 'churrasco_corporativo')).toEqual({
+      padaria_id: 'padaria-da-conta',
+      tipo_evento: 'churrasco_corporativo',
+    })
   })
 })

@@ -23,6 +23,7 @@ DECLARE
   produto_a_novo uuid := gen_random_uuid();
   regra_a uuid := gen_random_uuid();
   regra_b uuid := gen_random_uuid();
+  regra_owner_a uuid := gen_random_uuid();
   orcamento_id uuid := gen_random_uuid();
   item_id uuid := gen_random_uuid();
   rc integer;
@@ -724,6 +725,104 @@ BEGIN
       'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
     );
   END;
+
+  -- 12. Usuario B nao apaga regras da padaria A.
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', owner_b::text, 'role', 'authenticated')::text,
+    true
+  );
+  DELETE FROM public.regras_consumo WHERE id = regra_a;
+  GET DIAGNOSTICS rc = ROW_COUNT;
+  RESET ROLE;
+  INSERT INTO pg_temp.isolamento_resultados
+  VALUES (
+    25, 'Usuario B nao apaga regra da padaria A',
+    CASE WHEN rc = 0 THEN 'PASSOU'
+         ELSE 'FALHOU: delete afetou ' || rc || ' linha(s)'
+    END
+  );
+
+  -- 13. O dono A insere e atualiza regras da propria padaria.
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', owner_a::text, 'role', 'authenticated')::text,
+    true
+  );
+  BEGIN
+    INSERT INTO public.regras_consumo
+      (id, padaria_id, tipo_evento, rotulo, categoria,
+       fator_adulto_sem_refeicao, fator_adulto_com_refeicao)
+    VALUES
+      (regra_owner_a, padaria_a, 'churrasco_corporativo',
+       'Churrasco corporativo', 'bebida', 21, 14);
+    GET DIAGNOSTICS rc = ROW_COUNT;
+
+    UPDATE public.regras_consumo
+    SET fator_adulto_sem_refeicao = 22,
+        fator_adulto_com_refeicao = 15
+    WHERE id = regra_owner_a;
+    GET DIAGNOSTICS rc2 = ROW_COUNT;
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      26, 'Dono A insere e atualiza regra propria',
+      'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
+    );
+  END;
+  RESET ROLE;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_temp.isolamento_resultados WHERE ordem = 26
+  ) THEN
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      26, 'Dono A insere e atualiza regra propria',
+      CASE WHEN rc = 1 AND rc2 = 1 THEN 'PASSOU'
+           ELSE 'FALHOU: insert=' || rc || ', update=' || rc2
+      END
+    );
+  END IF;
+
+  -- 14. Anonimo consegue ler as regras publicas.
+  SET LOCAL ROLE anon;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', '', 'role', 'anon')::text,
+    true
+  );
+  SELECT EXISTS (
+    SELECT 1 FROM public.regras_consumo WHERE id = regra_a
+  ) INTO existe;
+  RESET ROLE;
+  INSERT INTO pg_temp.isolamento_resultados
+  VALUES (
+    27, 'Anonimo consegue ler regras',
+    CASE WHEN existe THEN 'PASSOU'
+         ELSE 'FALHOU: regra nao ficou visivel'
+    END
+  );
+
+  -- 15. Usuario autenticado qualquer consegue ler regras publicas.
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', owner_b::text, 'role', 'authenticated')::text,
+    true
+  );
+  SELECT EXISTS (
+    SELECT 1 FROM public.regras_consumo WHERE id = regra_a
+  ) INTO existe;
+  RESET ROLE;
+  INSERT INTO pg_temp.isolamento_resultados
+  VALUES (
+    28, 'Usuario autenticado consegue ler regras',
+    CASE WHEN existe THEN 'PASSOU'
+         ELSE 'FALHOU: regra nao ficou visivel'
+    END
+  );
 
   RESET ROLE;
 END;

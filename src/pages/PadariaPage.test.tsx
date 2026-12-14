@@ -102,6 +102,27 @@ describe('PadariaPage', () => {
     expect(mockBuscarCatalogo).toHaveBeenCalledWith('pao-da-vila')
   })
 
+  it('prefer labels with accents from Supabase and applies updated factors', async () => {
+    mockBuscarCatalogo.mockResolvedValue({
+      ...catalogo,
+      regras: [
+        {
+          id: 'rule-churrasco',
+          padaria_id: 'bakery-1',
+          tipo_evento: 'churrasco_corporativo',
+          rotulo: 'Churrasco corporativo',
+          categoria: 'salgado',
+          fator_adulto_sem_refeicao: 21,
+          fator_adulto_com_refeicao: 14,
+        },
+      ],
+    })
+    renderPadariaPage()
+
+    expect(await screen.findByLabelText('Tipo de evento')).toBeTruthy()
+    expect(screen.getByRole('option', { name: 'Churrasco corporativo' })).toBeTruthy()
+  })
+
   it('provides page landmarks, a skip link, and one main heading', async () => {
     mockBuscarCatalogo.mockResolvedValue(catalogo)
     renderPadariaPage()

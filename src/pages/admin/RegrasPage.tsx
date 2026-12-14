@@ -7,7 +7,9 @@ import {
   type ResultadoCalculo,
 } from '../../lib/calculo'
 import {
+  construirLinhasUpsertEvento,
   duplicarRegrasEvento,
+  filtrosExclusaoEvento,
   normalizarNomeEvento,
   podeExcluirEventos,
 } from '../../lib/eventosRegras'
@@ -328,14 +330,16 @@ export function RegrasPage({ padariaId }: Props) {
     }
     setEnviando(true)
     try {
-      const linhas = categorias.map((categoria) => ({
-        padaria_id: padariaId,
-        tipo_evento: eventoAtual,
-        rotulo: rotuloDoEvento(eventoAtual),
-        categoria,
-        fator_adulto_sem_refeicao: parseDecimalPtBr(draftAtual[categoria].sem)!,
-        fator_adulto_com_refeicao: parseDecimalPtBr(draftAtual[categoria].com)!,
-      }))
+      const linhas = construirLinhasUpsertEvento(
+        padariaId,
+        eventoAtual,
+        rotuloDoEvento(eventoAtual),
+        categorias.map((categoria) => ({
+          categoria,
+          fator_adulto_sem_refeicao: parseDecimalPtBr(draftAtual[categoria].sem)!,
+          fator_adulto_com_refeicao: parseDecimalPtBr(draftAtual[categoria].com)!,
+        })),
+      )
       const { error } = await getSupabaseClient()
         .from('regras_consumo')
         .upsert(linhas, { onConflict: 'padaria_id,tipo_evento,categoria' })
@@ -497,11 +501,12 @@ export function RegrasPage({ padariaId }: Props) {
     setEnviando(true)
     setErroOperacao('')
     try {
+      const filtros = filtrosExclusaoEvento(padariaId, eventoAtual)
       const { error } = await getSupabaseClient()
         .from('regras_consumo')
         .delete()
-        .eq('padaria_id', padariaId)
-        .eq('tipo_evento', eventoAtual)
+        .eq('padaria_id', filtros.padaria_id)
+        .eq('tipo_evento', filtros.tipo_evento)
       if (error) throw error
 
       const restantes = eventos.filter((evento) => evento !== eventoAtual)
