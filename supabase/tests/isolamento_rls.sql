@@ -30,6 +30,7 @@ DECLARE
   rc2 integer;
   desativacao integer;
   existe boolean;
+  total_servidor numeric;
 BEGIN
   SELECT id, owner_id INTO padaria_a, owner_a
   FROM public.padarias
@@ -65,7 +66,7 @@ BEGIN
     (regra_a, padaria_a, 'TESTE-ISOLAMENTO evento A', 'salgado', 1, 1),
     (regra_b, padaria_b, 'TESTE-ISOLAMENTO evento B', 'salgado', 1, 1);
 
-  -- 1. Anonimo insere orcamento e item validos.
+  -- 1. Anonimo insere orcamento completo pela funcao atomica.
   SET LOCAL ROLE anon;
   PERFORM set_config(
     'request.jwt.claims',
@@ -73,19 +74,36 @@ BEGIN
     true
   );
   BEGIN
-    INSERT INTO public.orcamentos
-      (id, padaria_id, tipo_evento, adultos, criancas, com_refeicao,
-       total, nome_cliente, contato_cliente)
-    VALUES
-      (orcamento_id, padaria_a, 'TESTE-ISOLAMENTO', 10, 2, false,
-       100, 'TESTE-ISOLAMENTO Cliente', 'TESTE-ISOLAMENTO contato');
-    GET DIAGNOSTICS rc = ROW_COUNT;
-
-    INSERT INTO public.itens_orcamento
-      (id, orcamento_id, produto_id, quantidade, subtotal)
-    VALUES
-      (item_id, orcamento_id, produto_a, 2, 20);
-    GET DIAGNOSTICS rc2 = ROW_COUNT;
+    PERFORM public.criar_orcamento(
+      orcamento_id,
+      'piloto',
+      'TESTE-ISOLAMENTO evento A',
+      10,
+      2,
+      false,
+      'TESTE-ISOLAMENTO Cliente',
+      'TESTE-ISOLAMENTO contato',
+      jsonb_build_array(
+        jsonb_build_object(
+          'produto_id', produto_a,
+          'quantidade', 2,
+          'preco', 999,
+          'subtotal', 999
+        )
+      )
+    );
+    SELECT EXISTS (
+      SELECT 1
+      FROM public.orcamentos
+      WHERE id = orcamento_id
+    ) INTO existe;
+    rc := case when existe then 1 else 0 end;
+    SELECT EXISTS (
+      SELECT 1
+      FROM public.itens_orcamento
+      WHERE orcamento_id = orcamento_id
+    ) INTO existe;
+    rc2 := case when existe then 1 else 0 end;
     RESET ROLE;
 
     INSERT INTO pg_temp.isolamento_resultados
@@ -823,6 +841,340 @@ BEGIN
          ELSE 'FALHOU: regra nao ficou visivel'
     END
   );
+
+  -- 16. Anonimo nao insere diretamente em orcamentos.
+  SET LOCAL ROLE anon;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', '', 'role', 'anon')::text,
+    true
+  );
+  BEGIN
+    INSERT INTO public.orcamentos (
+      id, padaria_id, tipo_evento, adultos, criancas,
+      com_refeicao, total, nome_cliente, contato_cliente
+    )
+    VALUES (
+      gen_random_uuid(), padaria_a, 'TESTE-ISOLAMENTO evento A',
+      1, 0, false, 1, 'TESTE-ISOLAMENTO', 'TESTE-ISOLAMENTO'
+    );
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (29, 'Anonimo nao insere direto em orcamentos', 'FALHOU');
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (29, 'Anonimo nao insere direto em orcamentos', 'PASSOU');
+  WHEN OTHERS THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      29, 'Anonimo nao insere direto em orcamentos',
+      'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
+    );
+  END;
+
+  -- 17. Anonimo nao insere diretamente em itens_orcamento.
+  SET LOCAL ROLE anon;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', '', 'role', 'anon')::text,
+    true
+  );
+  BEGIN
+    INSERT INTO public.itens_orcamento (
+      orcamento_id, produto_id, quantidade, subtotal
+    )
+    VALUES (orcamento_id, produto_a, 1, 1);
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (30, 'Anonimo nao insere direto em itens', 'FALHOU');
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (30, 'Anonimo nao insere direto em itens', 'PASSOU');
+  WHEN OTHERS THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      30, 'Anonimo nao insere direto em itens',
+      'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
+    );
+  END;
+
+  -- 18. O servidor calcula o total e ignora preco/subtotal enviados.
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', owner_a::text, 'role', 'authenticated')::text,
+    true
+  );
+  SELECT o.total
+  INTO total_servidor
+  FROM public.orcamentos o
+  WHERE o.id = orcamento_id;
+  RESET ROLE;
+  INSERT INTO pg_temp.isolamento_resultados
+  VALUES (
+    31, 'Total gravado foi calculado pelo servidor',
+    CASE WHEN total_servidor = 20 THEN 'PASSOU'
+         ELSE 'FALHOU: total=' || coalesce(total_servidor::text, 'nulo')
+    END
+  );
+
+  -- 19. Produto de outra padaria e produto inativo sao bloqueados.
+  SET LOCAL ROLE anon;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', '', 'role', 'anon')::text,
+    true
+  );
+  BEGIN
+    PERFORM public.criar_orcamento(
+      gen_random_uuid(), 'piloto', 'TESTE-ISOLAMENTO evento A',
+      1, 0, false, 'TESTE-ISOLAMENTO', 'TESTE-ISOLAMENTO',
+      jsonb_build_array(jsonb_build_object(
+        'produto_id', produto_b, 'quantidade', 1
+      ))
+    );
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (32, 'Produto de outra padaria foi bloqueado', 'FALHOU');
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      32, 'Produto de outra padaria foi bloqueado',
+      CASE WHEN SQLSTATE = 'P1008' THEN 'PASSOU'
+           ELSE 'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
+      END
+    );
+  END;
+
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', owner_a::text, 'role', 'authenticated')::text,
+    true
+  );
+  UPDATE public.produtos
+  SET ativo = false
+  WHERE id = produto_a;
+  RESET ROLE;
+
+  SET LOCAL ROLE anon;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', '', 'role', 'anon')::text,
+    true
+  );
+  BEGIN
+    PERFORM public.criar_orcamento(
+      gen_random_uuid(), 'piloto', 'TESTE-ISOLAMENTO evento A',
+      1, 0, false, 'TESTE-ISOLAMENTO', 'TESTE-ISOLAMENTO',
+      jsonb_build_array(jsonb_build_object(
+        'produto_id', produto_a, 'quantidade', 1
+      ))
+    );
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (33, 'Produto inativo foi bloqueado', 'FALHOU');
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      33, 'Produto inativo foi bloqueado',
+      CASE WHEN SQLSTATE = 'P1008' THEN 'PASSOU'
+           ELSE 'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
+      END
+    );
+  END;
+
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', owner_a::text, 'role', 'authenticated')::text,
+    true
+  );
+  UPDATE public.produtos
+  SET ativo = true
+  WHERE id = produto_a;
+  RESET ROLE;
+
+  -- 20. Quantidade zero e quantidade 10000 sao bloqueadas.
+  SET LOCAL ROLE anon;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', '', 'role', 'anon')::text,
+    true
+  );
+  BEGIN
+    PERFORM public.criar_orcamento(
+      gen_random_uuid(), 'piloto', 'TESTE-ISOLAMENTO evento A',
+      1, 0, false, 'TESTE-ISOLAMENTO', 'TESTE-ISOLAMENTO',
+      jsonb_build_array(jsonb_build_object(
+        'produto_id', produto_a, 'quantidade', 0
+      ))
+    );
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (34, 'Quantidade zero foi bloqueada', 'FALHOU');
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      34, 'Quantidade zero foi bloqueada',
+      CASE WHEN SQLSTATE = 'P1007' THEN 'PASSOU'
+           ELSE 'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
+      END
+    );
+  END;
+
+  SET LOCAL ROLE anon;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', '', 'role', 'anon')::text,
+    true
+  );
+  BEGIN
+    PERFORM public.criar_orcamento(
+      gen_random_uuid(), 'piloto', 'TESTE-ISOLAMENTO evento A',
+      1, 0, false, 'TESTE-ISOLAMENTO', 'TESTE-ISOLAMENTO',
+      jsonb_build_array(jsonb_build_object(
+        'produto_id', produto_a, 'quantidade', 10000
+      ))
+    );
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (35, 'Quantidade 10000 foi bloqueada', 'FALHOU');
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      35, 'Quantidade 10000 foi bloqueada',
+      CASE WHEN SQLSTATE = 'P1007' THEN 'PASSOU'
+           ELSE 'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
+      END
+    );
+  END;
+
+  -- 21. Lista vazia e lista com 51 itens sao bloqueadas.
+  SET LOCAL ROLE anon;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', '', 'role', 'anon')::text,
+    true
+  );
+  BEGIN
+    PERFORM public.criar_orcamento(
+      gen_random_uuid(), 'piloto', 'TESTE-ISOLAMENTO evento A',
+      1, 0, false, 'TESTE-ISOLAMENTO', 'TESTE-ISOLAMENTO',
+      '[]'::jsonb
+    );
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (36, 'Lista vazia foi bloqueada', 'FALHOU');
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      36, 'Lista vazia foi bloqueada',
+      CASE WHEN SQLSTATE = 'P1006' THEN 'PASSOU'
+           ELSE 'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
+      END
+    );
+  END;
+
+  SET LOCAL ROLE anon;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', '', 'role', 'anon')::text,
+    true
+  );
+  BEGIN
+    PERFORM public.criar_orcamento(
+      gen_random_uuid(), 'piloto', 'TESTE-ISOLAMENTO evento A',
+      1, 0, false, 'TESTE-ISOLAMENTO', 'TESTE-ISOLAMENTO',
+      (
+        SELECT pg_catalog.jsonb_agg(
+          pg_catalog.jsonb_build_object(
+            'produto_id', produto_a,
+            'quantidade', 1
+          )
+        )
+        FROM pg_catalog.generate_series(1, 51)
+      )
+    );
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (37, 'Lista com 51 itens foi bloqueada', 'FALHOU');
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      37, 'Lista com 51 itens foi bloqueada',
+      CASE WHEN SQLSTATE = 'P1006' THEN 'PASSOU'
+           ELSE 'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
+      END
+    );
+  END;
+
+  -- 22. Nome vazio e slug inexistente sao bloqueados.
+  SET LOCAL ROLE anon;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', '', 'role', 'anon')::text,
+    true
+  );
+  BEGIN
+    PERFORM public.criar_orcamento(
+      gen_random_uuid(), 'piloto', 'TESTE-ISOLAMENTO evento A',
+      1, 0, false, '   ', 'TESTE-ISOLAMENTO',
+      jsonb_build_array(jsonb_build_object(
+        'produto_id', produto_a, 'quantidade', 1
+      ))
+    );
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (38, 'Nome vazio foi bloqueado', 'FALHOU');
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      38, 'Nome vazio foi bloqueado',
+      CASE WHEN SQLSTATE = 'P1004' THEN 'PASSOU'
+           ELSE 'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
+      END
+    );
+  END;
+
+  SET LOCAL ROLE anon;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', '', 'role', 'anon')::text,
+    true
+  );
+  BEGIN
+    PERFORM public.criar_orcamento(
+      gen_random_uuid(), 'slug-inexistente', 'TESTE-ISOLAMENTO evento A',
+      1, 0, false, 'TESTE-ISOLAMENTO', 'TESTE-ISOLAMENTO',
+      jsonb_build_array(jsonb_build_object(
+        'produto_id', produto_a, 'quantidade', 1
+      ))
+    );
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (39, 'Slug inexistente foi bloqueado', 'FALHOU');
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      39, 'Slug inexistente foi bloqueado',
+      CASE WHEN SQLSTATE = 'P1001' THEN 'PASSOU'
+           ELSE 'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
+      END
+    );
+  END;
 
   RESET ROLE;
 END;

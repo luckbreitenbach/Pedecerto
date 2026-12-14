@@ -155,7 +155,22 @@ export type Database = {
       }
     }
     Views: Record<string, never>
-    Functions: Record<string, never>
+    Functions: {
+      criar_orcamento: {
+        Args: {
+          p_id: string
+          p_slug: string
+          p_tipo_evento: string
+          p_adultos: number
+          p_criancas: number
+          p_com_refeicao: boolean
+          p_nome: string
+          p_contato: string
+          p_itens: unknown
+        }
+        Returns: undefined
+      }
+    }
     Enums: Record<string, never>
     CompositeTypes: Record<string, never>
   }
