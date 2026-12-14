@@ -19,6 +19,12 @@ const ProdutoFormPage = lazy(() =>
 const RegrasPage = lazy(() =>
   import('./RegrasPage').then(({ RegrasPage }) => ({ default: RegrasPage })),
 )
+const PedidosPage = lazy(() =>
+  import('./PedidosPage').then(({ PedidosPage }) => ({ default: PedidosPage })),
+)
+const PedidoDetalhePage = lazy(() =>
+  import('./PedidoDetalhePage').then(({ PedidoDetalhePage }) => ({ default: PedidoDetalhePage })),
+)
 
 const navItems = [
   { to: '/admin', label: 'Início', end: true },
@@ -83,17 +89,6 @@ function Inicio({ padaria }: { padaria: PadariaDoDono }) {
         <p role="status" aria-live="polite" className="mt-3 min-h-6 text-sm text-slate-300">
           {copyStatus}
         </p>
-      </div>
-    </section>
-  )
-}
-
-function EmConstrucao({ titulo }: { titulo: string }) {
-  return (
-    <section>
-      <PageTitle title={titulo} description="Esta área ainda está em construção." />
-      <div className="rounded-2xl border border-slate-700 bg-[#1E293B] p-6">
-        <p className="text-slate-300">Em construção</p>
       </div>
     </section>
   )
@@ -304,7 +299,39 @@ export function AdminPage() {
                 </Suspense>
               }
             />
-            <Route path="/pedidos" element={<EmConstrucao titulo="Pedidos" />} />
+            <Route
+              path="/pedidos"
+              element={
+                <Suspense
+                  fallback={
+                    <section role="status" aria-live="polite">
+                      <PageTitle title="Pedidos" />
+                      <p className="text-slate-300">Carregando pedidos...</p>
+                    </section>
+                  }
+                >
+                  <PedidosPage
+                    padariaId={padaria.padaria.id}
+                    slugPadaria={padaria.padaria.slug}
+                  />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/pedidos/:id"
+              element={
+                <Suspense
+                  fallback={
+                    <section role="status" aria-live="polite">
+                      <PageTitle title="Pedido" />
+                      <p className="text-slate-300">Carregando pedido...</p>
+                    </section>
+                  }
+                >
+                  <PedidoDetalhePage padariaId={padaria.padaria.id} />
+                </Suspense>
+              }
+            />
             <Route path="*" element={<PaginaNaoEncontrada />} />
           </Routes>
         </main>

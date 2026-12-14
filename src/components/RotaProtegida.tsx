@@ -1,7 +1,13 @@
+import type { ReactNode } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
+import { AuthProvider } from '../lib/AuthProvider'
 import { useAuth } from '../lib/AuthProvider'
 
-export function RotaProtegida() {
+export function AdminAuthBoundary({ children }: { children: ReactNode }) {
+  return <AuthProvider>{children}</AuthProvider>
+}
+
+function RotaProtegidaConteudo() {
   const { user, loading } = useAuth()
   const location = useLocation()
 
@@ -24,4 +30,12 @@ export function RotaProtegida() {
   }
 
   return <Outlet />
+}
+
+export function RotaProtegida() {
+  return (
+    <AdminAuthBoundary>
+      <RotaProtegidaConteudo />
+    </AdminAuthBoundary>
+  )
 }

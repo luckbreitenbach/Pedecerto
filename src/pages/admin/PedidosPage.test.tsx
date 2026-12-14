@@ -1,0 +1,162 @@
+import { cleanup, render, screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { getSupabaseClient } from '../../lib/supabase'
+import { PedidoDetalhePage } from './PedidoDetalhePage'
+import { PedidosPage } from './PedidosPage'
+
+vi.mock('../../lib/supabase', () => ({
+  getSupabaseClient: vi.fn(),
+}))
+
+const mockGetSupabase = vi.mocked(getSupabaseClient)
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+function queryEncadeada(resultado: unknown) {
+  const query: Record<string, unknown> = {}
+  query.select = vi.fn(() => query)
+  query.eq = vi.fn(() => query)
+  query.then = (
+    resolve: (valor: unknown) => unknown,
+    reject?: (erro: unknown) => unknown,
+  ) => Promise.resolve(resultado).then(resolve, reject)
+  query.order = vi.fn().mockResolvedValue(resultado)
+  query.in = vi.fn().mockResolvedValue(resultado)
+  query.maybeSingle = vi.fn().mockResolvedValue(resultado)
+  return query
+}
+
+describe('páginas administrativas de pedidos', () => {
+  it('lista apenas pedidos da padaria e mostra rótulo do evento', async () => {
+    const pedidosQuery = queryEncadeada({
+      data: [{
+        id: 'ABCDEF12-3456-4abc-8def-123456789abc',
+        tipo_evento: 'churrasco',
+        adultos: 10,
+        criancas: 2,
+        com_refeicao: false,
+        total: 500,
+        nome_cliente: 'José da Silva',
+        criado_em: '2026-12-14T14:00:00Z',
+      }],
+      error: null,
+    })
+    const regrasQuery = queryEncadeada({
+      data: [{
+        tipo_evento: 'churrasco',
+        rotulo: 'Churrasco corporativo',
+      }],
+      error: null,
+    })
+
+    mockGetSupabase.mockReturnValue({
+      from: vi.fn((tabela: string) =>
+        tabela === 'orcamentos' ? pedidosQuery : regrasQuery,
+      ),
+    } as never)
+
+    render(
+      <MemoryRouter initialEntries={['/admin/pedidos']}>
+        <Routes>
+          <Route
+            path="/admin/pedidos"
+            element={<PedidosPage padariaId="padaria-1" slugPadaria="piloto" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect((await screen.findAllByText('José da Silva')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Churrasco corporativo').length).toBeGreaterThan(0)
+    expect(pedidosQuery.eq).toHaveBeenCalledWith('padaria_id', 'padaria-1')
+  })
+
+  it('não revela pedido de outra padaria', async () => {
+    const pedidoQuery = queryEncadeada({
+      data: null,
+      error: null,
+    })
+    mockGetSupabase.mockReturnValue({
+      from: vi.fn(() => pedidoQuery),
+    } as never)
+
+    render(
+      <MemoryRouter initialEntries={['/admin/pedidos/outro']}>
+        <Routes>
+          <Route
+            path="/admin/pedidos/:id"
+            element={<PedidoDetalhePage padariaId="padaria-1" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Pedido não encontrado')).toBeTruthy()
+  })
+
+  it('agrupa itens do pedido por produto e categoria', async () => {
+    const pedidoQuery = queryEncadeada({
+      data: {
+        id: 'pedido-1',
+        tipo_evento: 'aniversario',
+        adultos: 20,
+        criancas: 0,
+        com_refeicao: false,
+        total: 75,
+        nome_cliente: 'Cliente Teste',
+        contato_cliente: '11999999999',
+        criado_em: '2026-12-14T14:00:00Z',
+      },
+      error: null,
+    })
+    const itensQuery = queryEncadeada({
+      data: [{
+        id: 'item-1',
+        produto_id: 'produto-1',
+        quantidade: 2,
+        subtotal: 150,
+      }],
+      error: null,
+    })
+    const produtosQuery = queryEncadeada({
+      data: [{
+        id: 'produto-1',
+        nome: 'Coxinha',
+        categoria: 'salgado',
+      }],
+      error: null,
+    })
+    const regrasQuery = queryEncadeada({
+      data: { tipo_evento: 'aniversario', rotulo: null },
+      error: null,
+    })
+
+    mockGetSupabase.mockReturnValue({
+      from: vi.fn((tabela: string) => {
+        if (tabela === 'orcamentos') return pedidoQuery
+        if (tabela === 'itens_orcamento') return itensQuery
+        if (tabela === 'produtos') return produtosQuery
+        return regrasQuery
+      }),
+    } as never)
+
+    render(
+      <MemoryRouter initialEntries={['/admin/pedidos/pedido-1']}>
+        <Routes>
+          <Route
+            path="/admin/pedidos/:id"
+            element={<PedidoDetalhePage padariaId="padaria-1" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Cliente Teste')).toBeTruthy()
+    expect(screen.getByText('Coxinha')).toBeTruthy()
+    expect(screen.getByText('Salgados')).toBeTruthy()
+  })
+})

@@ -2,8 +2,22 @@ import { lazy, Suspense } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/AppLayout'
 import { HomePage } from './pages/HomePage'
-import { RotaProtegida } from './components/RotaProtegida'
-import { AdminLoginPage } from './pages/AdminLoginPage'
+
+const AdminLoginPage = lazy(() =>
+  import('./pages/AdminLoginPage').then(({ AdminLoginPage }) => ({
+    default: AdminLoginPage,
+  })),
+)
+const RotaProtegida = lazy(() =>
+  import('./components/RotaProtegida').then(({ RotaProtegida }) => ({
+    default: RotaProtegida,
+  })),
+)
+const AdminAuthBoundary = lazy(() =>
+  import('./components/RotaProtegida').then(({ AdminAuthBoundary }) => ({
+    default: AdminAuthBoundary,
+  })),
+)
 
 const AdminPage = lazy(() =>
   import('./pages/admin/AdminPage').then(({ AdminPage }) => ({
@@ -25,7 +39,16 @@ const TesteCalculoPage = lazy(() =>
 export default function App() {
   return (
     <Routes>
-      <Route path="/admin/login" element={<AdminLoginPage />} />
+      <Route
+        path="/admin/login"
+        element={
+          <Suspense fallback={<main className="min-h-screen bg-[#0F172A]" />}>
+            <AdminAuthBoundary>
+              <AdminLoginPage />
+            </AdminAuthBoundary>
+          </Suspense>
+        }
+      />
       <Route element={<RotaProtegida />}>
         <Route
           path="/admin/*"
