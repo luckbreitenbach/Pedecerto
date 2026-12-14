@@ -340,6 +340,13 @@ function ConteudoPadaria({ slug }: { slug: string }) {
       ? [...new Set(estado.catalogo.regras.map((regra) => regra.tipo_evento))]
       : []
 
+  function rotuloDoEvento(tipoEvento: string): string {
+    const regra = estado.status === 'carregado'
+      ? estado.catalogo.regras.find((item) => item.tipo_evento === tipoEvento)
+      : undefined
+    return rotularTipoEvento(tipoEvento, regra?.rotulo)
+  }
+
   function atualizarCampo<K extends CampoFormulario>(
     campo: K,
     valor: DadosFormulario[K],
@@ -690,7 +697,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
   }
 
   const resumoLeitura: ResumoEventoLeitura = {
-    tipoEvento: rotularTipoEvento(formulario.dados.tipo_evento),
+    tipoEvento: rotuloDoEvento(formulario.dados.tipo_evento),
     adultos: Number(formulario.dados.adultos),
     criancas: Number(formulario.dados.criancas),
     duracaoHoras: Number(formulario.dados.duracao_horas),
@@ -739,7 +746,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
         ? 'Etapa 2 de 4. Sobre os convidados. Informe o número de adultos, o número de crianças e se haverá refeição.'
         : formulario.etapa === 3
           ? `Etapa 3 de 4. O que você quer incluir? Ative ou desative categorias e marque ao menos um produto em cada categoria incluída. ${resumoSelecao}.`
-          : `Etapa 4 de 4. Revise os dados: evento ${rotularTipoEvento(formulario.dados.tipo_evento)}, duração ${formatarQuantidade(Number(formulario.dados.duracao_horas))} horas, ${formulario.dados.adultos} adultos e ${formulario.dados.criancas} crianças. ${resumoSelecao}. Confirme se haverá refeição e selecione Calcular.`
+          : `Etapa 4 de 4. Revise os dados: evento ${rotuloDoEvento(formulario.dados.tipo_evento)}, duração ${formatarQuantidade(Number(formulario.dados.duracao_horas))} horas, ${formulario.dados.adultos} adultos e ${formulario.dados.criancas} crianças. ${resumoSelecao}. Confirme se haverá refeição e selecione Calcular.`
 
   return (
     <section className="mx-auto min-w-0 max-w-2xl">
@@ -899,7 +906,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                   <div>
                     <dt className="text-slate-400">Tipo de evento</dt>
                     <dd className="mt-1 font-semibold">
-                      {rotularTipoEvento(formulario.dados.tipo_evento)}
+                      {rotuloDoEvento(formulario.dados.tipo_evento)}
                     </dd>
                   </div>
                   <div>
@@ -1262,7 +1269,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                         <option value="">Selecione uma opção</option>
                         {tiposEvento.map((tipoEvento) => (
                           <option key={tipoEvento} value={tipoEvento}>
-                            {rotularTipoEvento(tipoEvento)}
+                            {rotuloDoEvento(tipoEvento)}
                           </option>
                         ))}
                       </select>

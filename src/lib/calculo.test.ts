@@ -166,6 +166,19 @@ describe('calcular', () => {
     })
   })
 
+  it('remove categorias com fator zero e nunca gera quantidade zero', () => {
+    const regrasComZeros = regrasExemplo.map((regra) =>
+      regra.categoria === 'doce'
+        ? { ...regra, fator_adulto_sem_refeicao: 0 }
+        : regra,
+    )
+
+    const resultado = calcular(entradaBase, regrasComZeros, produtosExemplo)
+
+    expect(resultado.itens.every((item) => item.quantidade > 0)).toBe(true)
+    expect(resultado.itens.some((item) => item.produto.categoria === 'doce')).toBe(false)
+  })
+
   describe('ajustarQuantidade', () => {
     it('recalcula subtotais e total, limita os valores e não altera o resultado original', () => {
       const resultadoOriginal = calcular(

@@ -14,7 +14,8 @@ export const rotulosCategoria: Readonly<Record<Categoria, string>> = {
   bebida: 'Bebidas',
 }
 
-export function rotularTipoEvento(tipoEvento: string): string {
+export function rotularTipoEvento(tipoEvento: string, rotulo?: string | null): string {
+  if (rotulo?.trim()) return rotulo.trim()
   return (
     rotulosTipoEvento[tipoEvento] ??
     tipoEvento.charAt(0).toLocaleUpperCase('pt-BR') + tipoEvento.slice(1)

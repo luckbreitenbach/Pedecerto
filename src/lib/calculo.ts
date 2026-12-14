@@ -111,15 +111,17 @@ export function calcular(
   const itens: ItemCalculado[] = []
 
   for (const regra of regras) {
+    const fator = entrada.comRefeicao
+      ? regra.fator_adulto_com_refeicao
+      : regra.fator_adulto_sem_refeicao
+    if (!Number.isFinite(fator) || fator <= 0) continue
+
     const produtosAtivos = filtrarProdutosAtivosParaCalculo(
       produtos,
       regra.categoria,
     )
     if (produtosAtivos.length === 0) continue
 
-    const fator = entrada.comRefeicao
-      ? regra.fator_adulto_com_refeicao
-      : regra.fator_adulto_sem_refeicao
     const demandaPorProduto =
       (pessoasEquivalentes *
         fator *
@@ -132,6 +134,7 @@ export function calcular(
         (demandaPorProduto / produto.rendimento).toFixed(6),
       )
       const quantidade = Math.ceil(unidades / produto.passo) * produto.passo
+      if (!Number.isFinite(quantidade) || quantidade <= 0) continue
       itens.push({
         produto,
         quantidade,

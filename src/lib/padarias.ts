@@ -92,6 +92,7 @@ export function criarCatalogoFicticio(): PadariaCatalogo {
     padaria_id: padariaId,
     tipo_evento: 'aniversario',
     categoria: categoria as Categoria,
+    rotulo: null,
     fator_adulto_sem_refeicao: semRefeicao as number,
     fator_adulto_com_refeicao: comRefeicao as number,
   }))
@@ -144,7 +145,7 @@ export async function buscarCatalogoPadaria(
       .order('nome'),
     supabase
       .from('regras_consumo')
-      .select('*')
+      .select('id, padaria_id, tipo_evento, rotulo, categoria, fator_adulto_sem_refeicao, fator_adulto_com_refeicao')
       .eq('padaria_id', padaria.id)
       .order('tipo_evento')
       .order('categoria'),

@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Categoria } from '../../lib/database.types'
+import {
+  calcular,
+  type ProdutoCalculo,
+  type RegraConsumo as RegraCalculo,
+  type ResultadoCalculo,
+} from '../../lib/calculo'
+import {
+  duplicarRegrasEvento,
+  normalizarNomeEvento,
+  podeExcluirEventos,
+} from '../../lib/eventosRegras'
 import { parseDecimalPtBr } from '../../lib/produtos'
 import { rotularTipoEvento, rotulosCategoria } from '../../lib/rotulos'
 import { getSupabaseClient } from '../../lib/supabase'
@@ -10,6 +21,7 @@ type Regra = {
   id: string
   padaria_id: string
   tipo_evento: string
+  rotulo: string | null
   categoria: Categoria
   fator_adulto_sem_refeicao: number
   fator_adulto_com_refeicao: number
@@ -19,7 +31,6 @@ type ValoresCampo = { sem: string; com: string }
 type Draft = Record<Categoria, ValoresCampo>
 
 const categorias: Categoria[] = ['salgado', 'doce', 'bolo', 'bebida']
-const eventosDisponiveis = ['aniversario', 'casamento', 'reuniao', 'festa_infantil']
 
 const limites: Record<Categoria, { minimo: number; maximo: number }> = {
   salgado: { minimo: 6, maximo: 25 },
@@ -37,6 +48,22 @@ const padroes: Draft = {
 
 function draftDaRegra(regras: Regra[], tipoEvento: string): Draft {
   const draft = { ...padroes }
+  for (const categoria of categorias) {
+    const regra = regras.find(
+      (item) => item.tipo_evento === tipoEvento && item.categoria === categoria,
+    )
+    if (regra) {
+      draft[categoria] = {
+        sem: String(regra.fator_adulto_sem_refeicao).replace('.', ','),
+        com: String(regra.fator_adulto_com_refeicao).replace('.', ','),
+      }
+    }
+  }
+  return draft
+}
+
+function draftDaRegras(regras: Array<{ categoria: Categoria; tipo_evento: string; fator_adulto_sem_refeicao: number; fator_adulto_com_refeicao: number }>, tipoEvento: string): Draft {
+  const draft = JSON.parse(JSON.stringify(padroes)) as Draft
   for (const categoria of categorias) {
     const regra = regras.find(
       (item) => item.tipo_evento === tipoEvento && item.categoria === categoria,
@@ -82,10 +109,23 @@ export function RegrasPage({ padariaId }: Props) {
   const [iniciais, setIniciais] = useState<Record<string, Draft>>({})
   const [eventoSelecionado, setEventoSelecionado] = useState('')
   const [criando, setCriando] = useState(false)
-  const [novoEvento, setNovoEvento] = useState(eventosDisponiveis[0])
   const [enviando, setEnviando] = useState(false)
   const [mensagem, setMensagem] = useState('')
   const [erroOperacao, setErroOperacao] = useState('')
+  const [produtos, setProdutos] = useState<ProdutoCalculo[]>([])
+  const [nomeEvento, setNomeEvento] = useState('')
+  const [origemEvento, setOrigemEvento] = useState('')
+  const [erroNomeEvento, setErroNomeEvento] = useState('')
+  const [dialogo, setDialogo] = useState<'duplicar' | 'excluir' | null>(null)
+  const [nomeDuplicado, setNomeDuplicado] = useState('')
+  const [adultosPreview, setAdultosPreview] = useState('20')
+  const [criancasPreview, setCriancasPreview] = useState('0')
+  const [duracaoPreview, setDuracaoPreview] = useState('3')
+  const [refeicaoPreview, setRefeicaoPreview] = useState(false)
+  const [resultadoPreview, setResultadoPreview] = useState<ResultadoCalculo>({
+    itens: [],
+    total: 0,
+  })
   const draftsRef = useRef(drafts)
   const iniciaisRef = useRef(iniciais)
 
@@ -101,14 +141,25 @@ export function RegrasPage({ padariaId }: Props) {
     setMensagem('')
     setErroOperacao('')
     try {
-      const { data, error } = await getSupabaseClient()
-        .from('regras_consumo')
-        .select('*')
-        .eq('padaria_id', padariaId)
-        .order('tipo_evento')
-        .order('categoria')
-      if (error) throw error
-      const carregadas = (data ?? []) as Regra[]
+      const supabase = getSupabaseClient()
+      const [resultadoRegras, resultadoProdutos] = await Promise.all([
+        supabase
+          .from('regras_consumo')
+          .select('id, padaria_id, tipo_evento, rotulo, categoria, fator_adulto_sem_refeicao, fator_adulto_com_refeicao')
+          .eq('padaria_id', padariaId)
+          .order('tipo_evento')
+          .order('categoria'),
+        supabase
+          .from('produtos')
+          .select('id, nome, categoria, rendimento, passo, preco, ativo')
+          .eq('padaria_id', padariaId)
+          .eq('ativo', true)
+          .order('categoria')
+          .order('nome'),
+      ])
+      if (resultadoRegras.error || resultadoProdutos.error) throw new Error('Falha ao carregar')
+      const carregadas = (resultadoRegras.data ?? []) as Regra[]
+      setProdutos((resultadoProdutos.data ?? []) as ProdutoCalculo[])
       const eventos = [...new Set(carregadas.map((regra) => regra.tipo_evento))]
       const draftsCarregados: Record<string, Draft> = {}
       for (const evento of eventos) draftsCarregados[evento] = draftDaRegra(carregadas, evento)
@@ -131,6 +182,10 @@ export function RegrasPage({ padariaId }: Props) {
     () => [...new Set(regras.map((regra) => regra.tipo_evento))],
     [regras],
   )
+  function rotuloDoEvento(tipoEvento: string): string {
+    const regra = regras.find((item) => item.tipo_evento === tipoEvento)
+    return rotularTipoEvento(tipoEvento, regra?.rotulo)
+  }
   const eventoAtual = eventoSelecionado
   const sujoPorEvento = useMemo(() => {
     const resultado: Record<string, boolean> = {}
@@ -222,6 +277,40 @@ export function RegrasPage({ padariaId }: Props) {
   const errosAtual = draftAtual ? validarDraft(draftAtual) : {}
   const avisosAtual = draftAtual ? avisosDraft(draftAtual) : {}
 
+  useEffect(() => {
+    if (!draftAtual) {
+      setResultadoPreview({ itens: [], total: 0 })
+      return
+    }
+    const timer = window.setTimeout(() => {
+      const regrasPreview: RegraCalculo[] = categorias.map((categoria) => {
+        const sem = parseDecimalPtBr(draftAtual[categoria].sem)
+        const com = parseDecimalPtBr(draftAtual[categoria].com)
+        return {
+          categoria,
+          fator_adulto_sem_refeicao: sem ?? 0,
+          fator_adulto_com_refeicao: com ?? 0,
+        }
+      })
+      const adultos = parseDecimalPtBr(adultosPreview) ?? 0
+      const criancas = parseDecimalPtBr(criancasPreview) ?? 0
+      const duracao = parseDecimalPtBr(duracaoPreview) ?? 0
+      setResultadoPreview(
+        calcular(
+          {
+            adultos,
+            criancas,
+            comRefeicao: refeicaoPreview,
+            duracaoHoras: duracao,
+          },
+          regrasPreview,
+          produtos,
+        ),
+      )
+    }, 150)
+    return () => window.clearTimeout(timer)
+  }, [draftAtual, adultosPreview, criancasPreview, duracaoPreview, refeicaoPreview, produtos])
+
   function descartar() {
     if (!eventoAtual || !iniciais[eventoAtual]) return
     setDrafts((atuais) => ({ ...atuais, [eventoAtual]: JSON.parse(JSON.stringify(iniciais[eventoAtual])) }))
@@ -242,6 +331,7 @@ export function RegrasPage({ padariaId }: Props) {
       const linhas = categorias.map((categoria) => ({
         padaria_id: padariaId,
         tipo_evento: eventoAtual,
+        rotulo: rotuloDoEvento(eventoAtual),
         categoria,
         fator_adulto_sem_refeicao: parseDecimalPtBr(draftAtual[categoria].sem)!,
         fator_adulto_com_refeicao: parseDecimalPtBr(draftAtual[categoria].com)!,
@@ -274,21 +364,166 @@ export function RegrasPage({ padariaId }: Props) {
   }
 
   function abrirCriacao() {
-    const usados = new Set(eventos)
-    const disponivel = eventosDisponiveis.find((evento) => !usados.has(evento)) ?? eventosDisponiveis[0]
-    setNovoEvento(disponivel)
+    setNomeEvento('')
+    setErroNomeEvento('')
+    setOrigemEvento(eventos[0] ?? '')
     setCriando(true)
   }
 
-  function criarEvento() {
-    setCriando(false)
-    setDrafts((atuais) => ({ ...atuais, [novoEvento]: JSON.parse(JSON.stringify(padroes)) }))
-    setIniciais((atuais) => {
-      const restante = { ...atuais }
-      delete restante[novoEvento]
-      return restante
-    })
-    setEventoSelecionado(novoEvento)
+  async function criarEvento() {
+    const nome = nomeEvento.trim()
+    if (nome.length < 2 || nome.length > 60) {
+      setErroNomeEvento('O nome do evento deve ter entre 2 e 60 caracteres.')
+      return
+    }
+    const tipo = normalizarNomeEvento(nome)
+    if (eventos.includes(tipo)) {
+      setErroNomeEvento('Já existe um evento com este nome.')
+      return
+    }
+
+    const origem = origemEvento
+      ? duplicarRegrasEvento(
+          eventos.flatMap((evento) =>
+            evento === origemEvento
+              ? categorias.map((categoria) => {
+                  const regra = regras.find(
+                    (item) => item.tipo_evento === evento && item.categoria === categoria,
+                  )
+                  return {
+                    categoria,
+                    fator_adulto_sem_refeicao: regra?.fator_adulto_sem_refeicao ?? 0,
+                    fator_adulto_com_refeicao: regra?.fator_adulto_com_refeicao ?? 0,
+                  }
+                })
+              : [],
+          ),
+          tipo,
+          nome,
+        )
+      : categorias.map((categoria) => ({
+          categoria,
+          tipo_evento: tipo,
+          rotulo: nome,
+          fator_adulto_sem_refeicao: padroes[categoria].sem === '' ? 0 : parseDecimalPtBr(padroes[categoria].sem) ?? 0,
+          fator_adulto_com_refeicao: padroes[categoria].com === '' ? 0 : parseDecimalPtBr(padroes[categoria].com) ?? 0,
+        }))
+
+    setEnviando(true)
+    setErroOperacao('')
+    try {
+      const linhas = origem.map((linha) => ({
+        padaria_id: padariaId,
+        tipo_evento: tipo,
+        rotulo: nome,
+        categoria: linha.categoria,
+        fator_adulto_sem_refeicao: linha.fator_adulto_sem_refeicao,
+        fator_adulto_com_refeicao: linha.fator_adulto_com_refeicao,
+      }))
+      const { error } = await getSupabaseClient()
+        .from('regras_consumo')
+        .upsert(linhas, { onConflict: 'padaria_id,tipo_evento,categoria' })
+      if (error) throw error
+
+      const novasRegras = linhas.map((linha) => ({ id: '', ...linha }))
+      setRegras((atuais) => [...atuais, ...novasRegras])
+      setDrafts((atuais) => ({ ...atuais, [tipo]: draftDaRegras(novasRegras, tipo) }))
+      setIniciais((atuais) => ({ ...atuais, [tipo]: draftDaRegras(novasRegras, tipo) }))
+      setEventoSelecionado(tipo)
+      setCriando(false)
+      setMensagem('Evento criado.')
+    } catch {
+      setErroOperacao('Não foi possível criar o evento.')
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  function abrirDuplicacao() {
+    setNomeDuplicado(`${rotuloDoEvento(eventoAtual)} 2`)
+    setErroNomeEvento('')
+    setDialogo('duplicar')
+  }
+
+  async function duplicarEvento() {
+    if (!eventoAtual || !draftAtual) return
+    const nome = nomeDuplicado.trim()
+    if (nome.length < 2 || nome.length > 60) {
+      setErroNomeEvento('O nome do evento deve ter entre 2 e 60 caracteres.')
+      return
+    }
+    const tipo = normalizarNomeEvento(nome)
+    if (eventos.includes(tipo)) {
+      setErroNomeEvento('Já existe um evento com este nome.')
+      return
+    }
+    setEnviando(true)
+    setErroOperacao('')
+    try {
+      const linhas = categorias.map((categoria) => ({
+        padaria_id: padariaId,
+        tipo_evento: tipo,
+        rotulo: nome,
+        categoria,
+        fator_adulto_sem_refeicao: parseDecimalPtBr(draftAtual[categoria].sem) ?? 0,
+        fator_adulto_com_refeicao: parseDecimalPtBr(draftAtual[categoria].com) ?? 0,
+      }))
+      const { error } = await getSupabaseClient()
+        .from('regras_consumo')
+        .upsert(linhas, { onConflict: 'padaria_id,tipo_evento,categoria' })
+      if (error) throw error
+
+      const novasRegras = linhas.map((linha) => ({ id: '', ...linha }))
+      setRegras((atuais) => [...atuais, ...novasRegras])
+      setDrafts((atuais) => ({ ...atuais, [tipo]: draftDaRegras(novasRegras, tipo) }))
+      setIniciais((atuais) => ({ ...atuais, [tipo]: draftDaRegras(novasRegras, tipo) }))
+      setEventoSelecionado(tipo)
+      setDialogo(null)
+      setMensagem('Evento duplicado.')
+    } catch {
+      setErroOperacao('Não foi possível duplicar o evento.')
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  async function excluirEvento() {
+    if (!eventoAtual) return
+    if (!podeExcluirEventos(eventos.length)) {
+      setErroOperacao('A padaria precisa ter pelo menos um evento.')
+      setDialogo(null)
+      return
+    }
+    setEnviando(true)
+    setErroOperacao('')
+    try {
+      const { error } = await getSupabaseClient()
+        .from('regras_consumo')
+        .delete()
+        .eq('padaria_id', padariaId)
+        .eq('tipo_evento', eventoAtual)
+      if (error) throw error
+
+      const restantes = eventos.filter((evento) => evento !== eventoAtual)
+      setRegras((atuais) => atuais.filter((regra) => regra.tipo_evento !== eventoAtual))
+      setDrafts((atuais) => {
+        const novo = { ...atuais }
+        delete novo[eventoAtual]
+        return novo
+      })
+      setIniciais((atuais) => {
+        const novo = { ...atuais }
+        delete novo[eventoAtual]
+        return novo
+      })
+      setEventoSelecionado(restantes[0] ?? '')
+      setDialogo(null)
+      setMensagem('Evento excluído.')
+    } catch {
+      setErroOperacao('Não foi possível excluir o evento.')
+    } finally {
+      setEnviando(false)
+    }
   }
 
   if (estado === 'carregando') {
@@ -353,17 +588,33 @@ export function RegrasPage({ padariaId }: Props) {
       {criando ? (
         <div className="mt-4 rounded-2xl border border-slate-700 bg-[#1E293B] p-5">
           <label className="flex flex-col gap-2 font-semibold">
-            Tipo de evento
+            Nome do evento
+            <input
+              value={nomeEvento}
+              onChange={(event) => {
+                setNomeEvento(event.target.value)
+                setErroNomeEvento('')
+              }}
+              minLength={2}
+              maxLength={60}
+              className="min-h-12 rounded-lg border border-slate-600 bg-slate-950 px-3"
+              aria-invalid={Boolean(erroNomeEvento)}
+            />
+            {erroNomeEvento && (
+              <span role="alert" className="text-sm text-red-300">{erroNomeEvento}</span>
+            )}
+          </label>
+          <label className="mt-4 flex flex-col gap-2 font-semibold">
+            Começar a partir de
             <select
-              value={novoEvento}
-              onChange={(event) => setNovoEvento(event.target.value)}
+              value={origemEvento}
+              onChange={(event) => setOrigemEvento(event.target.value)}
               className="min-h-12 rounded-lg border border-slate-600 bg-slate-950 px-3"
             >
-              {eventosDisponiveis
-                .filter((evento) => !eventos.includes(evento))
-                .map((evento) => (
-                  <option key={evento} value={evento}>{rotularTipoEvento(evento)}</option>
-                ))}
+              <option value="">Valores padrão neutros</option>
+              {eventos.map((evento) => (
+                <option key={evento} value={evento}>{rotuloDoEvento(evento)}</option>
+              ))}
             </select>
           </label>
           <div className="mt-4 flex gap-3">
@@ -399,7 +650,7 @@ export function RegrasPage({ padariaId }: Props) {
                     : 'border border-slate-600 bg-[#1E293B] text-slate-200'
                 }`}
               >
-                {rotularTipoEvento(evento)}
+                {rotuloDoEvento(evento)}
               </button>
             ))}
             <button
@@ -408,6 +659,24 @@ export function RegrasPage({ padariaId }: Props) {
               className="min-h-11 shrink-0 rounded-lg border border-[#38BDF8] px-4 font-semibold text-[#38BDF8]"
             >
               + Novo evento
+            </button>
+          </div>
+
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={abrirDuplicacao}
+              className="min-h-11 rounded-lg border border-slate-500 px-4 font-semibold"
+            >
+              Duplicar evento
+            </button>
+            <button
+              type="button"
+              onClick={() => setDialogo('excluir')}
+              disabled={eventos.length <= 1 || enviando}
+              className="min-h-11 rounded-lg border border-red-400 px-4 font-semibold text-red-200 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Excluir evento
             </button>
           </div>
 
@@ -483,11 +752,229 @@ export function RegrasPage({ padariaId }: Props) {
                   {enviando ? 'Salvando...' : 'Salvar alterações'}
                 </button>
               </div>
+
+              <aside className="mt-6 rounded-2xl border border-slate-700 bg-[#1E293B] p-4 sm:p-5" aria-label="Prévia do orçamento">
+                <h2 className="text-xl font-bold">Como fica para o seu cliente</h2>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="flex flex-col gap-2 text-sm font-semibold">
+                    Adultos
+                    <input
+                      inputMode="decimal"
+                      value={adultosPreview}
+                      onChange={(event) => setAdultosPreview(event.target.value)}
+                      className="min-h-12 rounded-lg border border-slate-600 bg-slate-950 px-3"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-2 text-sm font-semibold">
+                    Crianças
+                    <input
+                      inputMode="decimal"
+                      value={criancasPreview}
+                      onChange={(event) => setCriancasPreview(event.target.value)}
+                      className="min-h-12 rounded-lg border border-slate-600 bg-slate-950 px-3"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-2 text-sm font-semibold">
+                    Duração em horas
+                    <input
+                      inputMode="decimal"
+                      value={duracaoPreview}
+                      onChange={(event) => setDuracaoPreview(event.target.value)}
+                      className="min-h-12 rounded-lg border border-slate-600 bg-slate-950 px-3"
+                    />
+                  </label>
+                  <label className="flex min-h-12 items-center gap-3 rounded-lg border border-slate-600 px-3 text-sm font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={refeicaoPreview}
+                      onChange={(event) => setRefeicaoPreview(event.target.checked)}
+                      className="h-5 w-5"
+                    />
+                    Com refeição
+                  </label>
+                </div>
+
+                {resultadoPreview.itens.length === 0 ? (
+                  <p className="mt-5 text-slate-300">A prévia não encontrou itens para estes dados.</p>
+                ) : (
+                  <div className="mt-5 overflow-x-auto">
+                    <table className="w-full text-left">
+                      <thead className="text-sm text-slate-300">
+                        <tr>
+                          <th className="py-2">Item</th>
+                          <th className="py-2">Quantidade</th>
+                          <th className="py-2 text-right">Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {resultadoPreview.itens.map((item) => (
+                          <tr key={item.produto.id} className="border-t border-slate-700">
+                            <td className="py-3 pr-3">{item.produto.nome}</td>
+                            <td className="py-3 pr-3">{formatoNumero(item.quantidade)}</td>
+                            <td className="py-3 text-right">R$ {item.subtotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <div className="mt-4 flex flex-col gap-2 border-t border-slate-700 pt-4 sm:flex-row sm:justify-between">
+                  <p className="font-semibold">
+                    Total geral: R$ {resultadoPreview.total.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                  <p className="text-slate-300">
+                    {formatoNumero((parseDecimalPtBr(adultosPreview) ?? 0) + (parseDecimalPtBr(criancasPreview) ?? 0) * 0.6)} pessoas equivalentes
+                  </p>
+                </div>
+
+                {Object.keys(avisosAtual).length > 0 && (
+                  <div className="mt-4 rounded-lg border border-amber-500/40 bg-amber-950/20 p-3 text-sm text-amber-200">
+                    {Object.values(avisosAtual).map((aviso) => (
+                      <p key={aviso}>{aviso}</p>
+                    ))}
+                  </div>
+                )}
+              </aside>
             </form>
+          )}
+          {dialogo && (
+            <DialogoEvento
+              tipo={dialogo}
+              nome={nomeDuplicado}
+              erroNome={erroNomeEvento}
+              enviando={enviando}
+              nomeEvento={rotuloDoEvento(eventoAtual)}
+              ultimoEvento={eventos.length <= 1}
+              onNomeChange={(valor) => {
+                setNomeDuplicado(valor)
+                setErroNomeEvento('')
+              }}
+              onCancelar={() => setDialogo(null)}
+              onConfirmar={() => {
+                if (dialogo === 'duplicar') void duplicarEvento()
+                else void excluirEvento()
+              }}
+            />
           )}
         </>
       )}
     </section>
+  )
+}
+
+function DialogoEvento({
+  tipo,
+  nome,
+  erroNome,
+  enviando,
+  nomeEvento,
+  ultimoEvento,
+  onNomeChange,
+  onCancelar,
+  onConfirmar,
+}: {
+  tipo: 'duplicar' | 'excluir'
+  nome: string
+  erroNome: string
+  enviando: boolean
+  nomeEvento: string
+  ultimoEvento: boolean
+  onNomeChange: (valor: string) => void
+  onCancelar: () => void
+  onConfirmar: () => void
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const primeiroRef = useRef<HTMLInputElement | HTMLButtonElement>(null)
+
+  useEffect(() => {
+    primeiroRef.current?.focus()
+    const elementoAnterior = document.activeElement as HTMLElement | null
+    function tratarTecla(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onCancelar()
+        return
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return
+      const focaveis = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      )
+      if (focaveis.length === 0) return
+      const primeiro = focaveis[0]
+      const ultimo = focaveis[focaveis.length - 1]
+      if (event.shiftKey && document.activeElement === primeiro) {
+        event.preventDefault()
+        ultimo.focus()
+      } else if (!event.shiftKey && document.activeElement === ultimo) {
+        event.preventDefault()
+        primeiro.focus()
+      }
+    }
+    document.addEventListener('keydown', tratarTecla)
+    return () => {
+      document.removeEventListener('keydown', tratarTecla)
+      elementoAnterior?.focus()
+    }
+  }, [onCancelar])
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end bg-slate-950/80 p-0 sm:items-center sm:justify-center sm:p-4">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="titulo-evento"
+        className="w-full rounded-t-2xl border border-slate-700 bg-[#1E293B] p-5 sm:max-w-md sm:rounded-2xl"
+      >
+        <h2 id="titulo-evento" className="text-xl font-bold">
+          {tipo === 'duplicar' ? 'Duplicar evento' : 'Excluir evento'}
+        </h2>
+        {tipo === 'duplicar' ? (
+          <label className="mt-4 flex flex-col gap-2 font-semibold">
+            Novo nome do evento
+            <input
+              ref={primeiroRef as React.RefObject<HTMLInputElement>}
+              value={nome}
+              onChange={(event) => onNomeChange(event.target.value)}
+              minLength={2}
+              maxLength={60}
+              className="min-h-12 rounded-lg border border-slate-600 bg-slate-950 px-3"
+              aria-invalid={Boolean(erroNome)}
+            />
+            {erroNome && <span role="alert" className="text-sm text-red-300">{erroNome}</span>}
+          </label>
+        ) : (
+          <p className="mt-3 text-slate-300">
+            {ultimoEvento
+              ? 'A padaria precisa ter pelo menos um evento.'
+              : `Excluir “${nomeEvento}”? Todas as quatro regras deste evento serão removidas.`}
+          </p>
+        )}
+        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <button
+            ref={tipo === 'excluir' ? primeiroRef as React.RefObject<HTMLButtonElement> : undefined}
+            type="button"
+            onClick={onCancelar}
+            className="min-h-12 rounded-lg border border-slate-500 px-4 font-semibold"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={onConfirmar}
+            disabled={enviando || (tipo === 'excluir' && ultimoEvento)}
+            className={`min-h-12 rounded-lg px-4 font-bold disabled:opacity-60 ${
+              tipo === 'excluir' ? 'bg-red-600 text-white' : 'bg-[#38BDF8] text-slate-950'
+            }`}
+          >
+            {enviando ? 'Processando...' : tipo === 'duplicar' ? 'Duplicar' : 'Excluir'}
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 

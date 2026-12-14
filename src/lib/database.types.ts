@@ -65,6 +65,7 @@ export type Database = {
           id: string
           padaria_id: string
           tipo_evento: string
+          rotulo: string | null
           categoria: Categoria
           fator_adulto_sem_refeicao: number
           fator_adulto_com_refeicao: number
@@ -73,6 +74,7 @@ export type Database = {
           id?: string
           padaria_id: string
           tipo_evento: string
+          rotulo?: string | null
           categoria: Categoria
           fator_adulto_sem_refeicao: number
           fator_adulto_com_refeicao: number
@@ -81,6 +83,7 @@ export type Database = {
           id?: string
           padaria_id?: string
           tipo_evento?: string
+          rotulo?: string | null
           categoria?: Categoria
           fator_adulto_sem_refeicao?: number
           fator_adulto_com_refeicao?: number
