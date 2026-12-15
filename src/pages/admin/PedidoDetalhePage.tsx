@@ -5,8 +5,14 @@ import { formatarMoeda } from '../../lib/formatacao'
 import { formatarDataPedido, formatarProtocolo } from '../../lib/pedidos'
 import { rotularTipoEvento, rotulosCategoria } from '../../lib/rotulos'
 import { getSupabaseClient } from '../../lib/supabase'
+import {
+  ehTelefone,
+  montarLinkWhatsApp,
+  montarMensagemParaCliente,
+  normalizarTelefoneBR,
+} from '../../lib/whatsapp'
 
-type Props = { padariaId: string }
+type Props = { padariaId: string; padariaNome?: string }
 
 type Pedido = {
   id: string
@@ -33,7 +39,10 @@ type ProdutoPedido = {
   categoria: Categoria
 }
 
-export function PedidoDetalhePage({ padariaId }: Props) {
+export function PedidoDetalhePage({
+  padariaId,
+  padariaNome = 'Minha padaria',
+}: Props) {
   const { id } = useParams()
   const [estado, setEstado] = useState<'carregando' | 'pronto' | 'nao-encontrado' | 'erro'>('carregando')
   const [pedido, setPedido] = useState<Pedido | null>(null)
@@ -177,6 +186,22 @@ export function PedidoDetalhePage({ padariaId }: Props) {
 
   const data = formatarDataPedido(pedido.criado_em)
   const categorias: Categoria[] = ['salgado', 'doce', 'bolo', 'bebida']
+  const telefoneCliente = ehTelefone(pedido.contato_cliente)
+    ? normalizarTelefoneBR(pedido.contato_cliente)
+    : null
+  const protocolo = formatarProtocolo(pedido.id)
+  const mensagemCliente = montarMensagemParaCliente({
+    nome: pedido.nome_cliente,
+    padaria: padariaNome,
+    protocolo,
+    tipoEvento: rotuloEvento,
+    adultos: pedido.adultos,
+  })
+  const emailCliente = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+    pedido.contato_cliente.trim(),
+  )
+    ? pedido.contato_cliente.trim()
+    : null
 
   return (
     <section>
@@ -227,6 +252,25 @@ export function PedidoDetalhePage({ padariaId }: Props) {
           <h2 className="text-lg font-bold">Cliente</h2>
           <p className="mt-4 font-semibold">{pedido.nome_cliente}</p>
           <p className="mt-1 break-all text-slate-300">{pedido.contato_cliente}</p>
+          {telefoneCliente && (
+            <a
+              href={montarLinkWhatsApp(telefoneCliente.numero, mensagemCliente)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Chamar o cliente no WhatsApp, abre em uma nova aba"
+              className="mt-4 inline-flex min-h-12 items-center rounded-lg bg-[#38BDF8] px-4 font-bold text-slate-950"
+            >
+              Chamar no WhatsApp
+            </a>
+          )}
+          {emailCliente && (
+            <a
+              href={`mailto:${emailCliente}?subject=${encodeURIComponent(`Pedido ${protocolo}`)}`}
+              className="mt-4 inline-flex min-h-12 items-center rounded-lg border border-[#38BDF8] px-4 font-semibold text-[#38BDF8]"
+            >
+              Responder por e-mail
+            </a>
+          )}
           <button
             type="button"
             onClick={() => void copiarContato()}

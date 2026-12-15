@@ -159,4 +159,100 @@ describe('páginas administrativas de pedidos', () => {
     expect(screen.getByText('Coxinha')).toBeTruthy()
     expect(screen.getByText('Salgados')).toBeTruthy()
   })
+
+  it('mostra WhatsApp para celular e mailto para e-mail', async () => {
+    const pedidoQuery = queryEncadeada({
+      data: {
+        id: 'abcdef1234567890',
+        tipo_evento: 'aniversario',
+        adultos: 20,
+        criancas: 0,
+        com_refeicao: false,
+        total: 882,
+        nome_cliente: 'Maria',
+        contato_cliente: '(51) 99999-9999',
+        criado_em: '2026-12-14T14:00:00Z',
+      },
+      error: null,
+    })
+    const itensQuery = queryEncadeada({ data: [], error: null })
+    const regrasQuery = queryEncadeada({
+      data: { tipo_evento: 'aniversario', rotulo: 'Aniversário' },
+      error: null,
+    })
+    mockGetSupabase.mockReturnValue({
+      from: vi.fn((tabela: string) => {
+        if (tabela === 'orcamentos') return pedidoQuery
+        if (tabela === 'itens_orcamento') return itensQuery
+        return regrasQuery
+      }),
+    } as never)
+
+    render(
+      <MemoryRouter initialEntries={['/admin/pedidos/pedido-1']}>
+        <Routes>
+          <Route
+            path="/admin/pedidos/:id"
+            element={
+              <PedidoDetalhePage
+                padariaId="padaria-1"
+                padariaNome="Padaria Central"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const link = await screen.findByRole('link', {
+      name: 'Chamar o cliente no WhatsApp, abre em uma nova aba',
+    })
+    expect(link.getAttribute('href')).toContain('https://wa.me/5551999999999?text=')
+    expect(link.getAttribute('target')).toBe('_blank')
+  })
+
+  it('mostra responder por e-mail para contato de e-mail', async () => {
+    const pedidoQuery = queryEncadeada({
+      data: {
+        id: 'abcdef1234567890',
+        tipo_evento: 'aniversario',
+        adultos: 20,
+        criancas: 0,
+        com_refeicao: false,
+        total: 882,
+        nome_cliente: 'Maria',
+        contato_cliente: 'maria@example.com',
+        criado_em: '2026-12-14T14:00:00Z',
+      },
+      error: null,
+    })
+    const itensQuery = queryEncadeada({ data: [], error: null })
+    const regrasQuery = queryEncadeada({
+      data: { tipo_evento: 'aniversario', rotulo: 'Aniversário' },
+      error: null,
+    })
+    mockGetSupabase.mockReturnValue({
+      from: vi.fn((tabela: string) => {
+        if (tabela === 'orcamentos') return pedidoQuery
+        if (tabela === 'itens_orcamento') return itensQuery
+        return regrasQuery
+      }),
+    } as never)
+
+    render(
+      <MemoryRouter initialEntries={['/admin/pedidos/pedido-1']}>
+        <Routes>
+          <Route
+            path="/admin/pedidos/:id"
+            element={<PedidoDetalhePage padariaId="padaria-1" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const link = await screen.findByRole('link', {
+      name: 'Responder por e-mail',
+    })
+    expect(link.getAttribute('href')).toContain('mailto:maria@example.com?subject=')
+  })
 })

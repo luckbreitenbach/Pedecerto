@@ -25,12 +25,16 @@ const PedidosPage = lazy(() =>
 const PedidoDetalhePage = lazy(() =>
   import('./PedidoDetalhePage').then(({ PedidoDetalhePage }) => ({ default: PedidoDetalhePage })),
 )
+const ConfiguracoesPage = lazy(() =>
+  import('./ConfiguracoesPage').then(({ ConfiguracoesPage }) => ({ default: ConfiguracoesPage })),
+)
 
 const navItems = [
   { to: '/admin', label: 'Início', end: true },
   { to: '/admin/produtos', label: 'Produtos', end: false },
   { to: '/admin/regras', label: 'Regras', end: false },
   { to: '/admin/pedidos', label: 'Pedidos', end: false },
+  { to: '/admin/configuracoes', label: 'Configurações', end: false },
 ] as const
 
 function PageTitle({
@@ -251,6 +255,15 @@ export function AdminPage() {
           tabIndex={-1}
           className="min-w-0 px-4 py-6 sm:px-6 sm:py-8"
         >
+          {!padaria.padaria.whatsapp && (
+            <p
+              role="status"
+              aria-live="polite"
+              className="mb-5 rounded-xl border border-amber-400/50 bg-amber-400/10 px-4 py-3 font-semibold text-amber-100"
+            >
+              Cadastre seu WhatsApp para receber pedidos.
+            </p>
+          )}
           <Routes>
             <Route index element={<Inicio padaria={padaria.padaria} />} />
             <Route
@@ -328,7 +341,32 @@ export function AdminPage() {
                     </section>
                   }
                 >
-                  <PedidoDetalhePage padariaId={padaria.padaria.id} />
+                  <PedidoDetalhePage
+                    padariaId={padaria.padaria.id}
+                    padariaNome={padaria.padaria.nome}
+                  />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/configuracoes"
+              element={
+                <Suspense
+                  fallback={
+                    <section role="status" aria-live="polite">
+                      <PageTitle title="Configurações" />
+                      <p className="text-slate-300">Carregando configurações...</p>
+                    </section>
+                  }
+                >
+                  <ConfiguracoesPage
+                    padariaId={padaria.padaria.id}
+                    ownerId={user?.id ?? ''}
+                    nomeInicial={padaria.padaria.nome}
+                    whatsappInicial={padaria.padaria.whatsapp}
+                    slug={padaria.padaria.slug}
+                    onPadariaAtualizada={() => padaria.tentarNovamente()}
+                  />
                 </Suspense>
               }
             />

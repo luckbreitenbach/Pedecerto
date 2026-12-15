@@ -1176,6 +1176,172 @@ BEGIN
     );
   END;
 
+  -- 40. Dono A atualiza nome e whatsapp da propria padaria.
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', owner_a::text, 'role', 'authenticated')::text,
+    true
+  );
+  BEGIN
+    UPDATE public.padarias
+    SET nome = 'TESTE-ISOLAMENTO Padaria A atualizada',
+        whatsapp = '5551999999999'
+    WHERE id = padaria_a;
+    GET DIAGNOSTICS rc = ROW_COUNT;
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      40, 'Dono A atualiza nome e whatsapp da propria padaria',
+      CASE WHEN rc = 1 THEN 'PASSOU'
+           ELSE 'FALHOU: update afetou ' || rc || ' linha(s)'
+      END
+    );
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      40, 'Dono A atualiza nome e whatsapp da propria padaria',
+      'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
+    );
+  END;
+
+  -- 41. Dono A nao consegue alterar slug.
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', owner_a::text, 'role', 'authenticated')::text,
+    true
+  );
+  BEGIN
+    UPDATE public.padarias
+    SET slug = 'slug-alterado-pelo-teste'
+    WHERE id = padaria_a;
+    GET DIAGNOSTICS rc = ROW_COUNT;
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    rc := 0;
+  WHEN OTHERS THEN
+    rc := -1;
+  END;
+  RESET ROLE;
+  INSERT INTO pg_temp.isolamento_resultados
+  VALUES (
+    41, 'Dono A nao altera slug da propria padaria',
+    CASE WHEN rc = 0 THEN 'PASSOU'
+         ELSE 'FALHOU: update afetou ' || rc || ' linha(s)'
+    END
+  );
+
+  -- 42. Dono A nao consegue alterar owner_id.
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', owner_a::text, 'role', 'authenticated')::text,
+    true
+  );
+  BEGIN
+    UPDATE public.padarias
+    SET owner_id = owner_b
+    WHERE id = padaria_a;
+    GET DIAGNOSTICS rc = ROW_COUNT;
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    rc := 0;
+  WHEN OTHERS THEN
+    rc := -1;
+  END;
+  RESET ROLE;
+  INSERT INTO pg_temp.isolamento_resultados
+  VALUES (
+    42, 'Dono A nao altera owner_id da propria padaria',
+    CASE WHEN rc = 0 THEN 'PASSOU'
+         ELSE 'FALHOU: update afetou ' || rc || ' linha(s)'
+    END
+  );
+
+  -- 43. Usuario B nao altera padaria A.
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', owner_b::text, 'role', 'authenticated')::text,
+    true
+  );
+  BEGIN
+    UPDATE public.padarias
+    SET nome = 'TESTE-ISOLAMENTO Alterada por B',
+        whatsapp = '5551988887777'
+    WHERE id = padaria_a;
+    GET DIAGNOSTICS rc = ROW_COUNT;
+  EXCEPTION WHEN OTHERS THEN
+    rc := -1;
+  END;
+  RESET ROLE;
+  INSERT INTO pg_temp.isolamento_resultados
+  VALUES (
+    43, 'Usuario B nao altera padaria A',
+    CASE WHEN rc = 0 THEN 'PASSOU'
+         ELSE 'FALHOU: update afetou ' || rc || ' linha(s)'
+    END
+  );
+
+  -- 44. Anonimo nao altera padarias.
+  SET LOCAL ROLE anon;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', '', 'role', 'anon')::text,
+    true
+  );
+  BEGIN
+    UPDATE public.padarias
+    SET nome = 'TESTE-ISOLAMENTO Alterada por anonimo',
+        whatsapp = '5551977776666'
+    WHERE id = padaria_a;
+    GET DIAGNOSTICS rc = ROW_COUNT;
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    rc := 0;
+  WHEN OTHERS THEN
+    rc := -1;
+  END;
+  RESET ROLE;
+  INSERT INTO pg_temp.isolamento_resultados
+  VALUES (
+    44, 'Anonimo nao altera padarias',
+    CASE WHEN rc = 0 THEN 'PASSOU'
+         ELSE 'FALHOU: update afetou ' || rc || ' linha(s)'
+    END
+  );
+
+  -- 45. Restricao CHECK rejeita whatsapp com formato invalido.
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', owner_a::text, 'role', 'authenticated')::text,
+    true
+  );
+  BEGIN
+    UPDATE public.padarias
+    SET whatsapp = '11999999999'
+    WHERE id = padaria_a;
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (45, 'Whatsapp com formato invalido foi rejeitado', 'FALHOU');
+  EXCEPTION WHEN SQLSTATE '23514' THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (45, 'Whatsapp com formato invalido foi rejeitado', 'PASSOU');
+  WHEN SQLSTATE '42501' THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (45, 'Whatsapp com formato invalido foi rejeitado',
+      'FALHOU: sem permissao para alterar whatsapp');
+  WHEN OTHERS THEN
+    RESET ROLE;
+    INSERT INTO pg_temp.isolamento_resultados
+    VALUES (
+      45, 'Whatsapp com formato invalido foi rejeitado',
+      'FALHOU: ' || SQLSTATE || ' ' || SQLERRM
+    );
+  END;
+
   RESET ROLE;
 END;
 $$;
