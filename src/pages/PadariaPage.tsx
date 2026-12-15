@@ -33,6 +33,14 @@ import {
   type SelecaoCatalogo,
 } from '../lib/selecaoCatalogo'
 import { rotularTipoEvento, rotulosCategoria } from '../lib/rotulos'
+import { getSupabaseClient } from '../lib/supabase'
+import { formatarProtocolo } from '../lib/pedidos'
+import {
+  montarLinkWhatsApp,
+  montarMensagemParaPadaria,
+  normalizarTelefoneBR,
+  type TelefoneNormalizado,
+} from '../lib/whatsapp'
 
 type Estado =
   | { status: 'carregando' }
@@ -47,6 +55,8 @@ type DadosFormulario = {
   adultos: string
   criancas: string
   com_refeicao: boolean
+  nome: string
+  contato: string
   selecao: SelecaoCatalogo
 }
 
@@ -58,6 +68,20 @@ type Formulario = {
   dados: DadosFormulario
   etapa: Etapa
   erros: ErrosFormulario
+}
+
+type PedidoSalvo = {
+  id: string
+  protocolo: string
+  nome: string
+  contato: string
+  tipoEvento: string
+  adultos: number
+  criancas: number
+  duracaoHoras: number
+  comRefeicao: boolean
+  itens: ResultadoCalculo['itens']
+  total: number
 }
 
 function converterProdutoCalculo(
@@ -81,6 +105,8 @@ const formularioInicial: Formulario = {
     adultos: '',
     criancas: '',
     com_refeicao: false,
+    nome: '',
+    contato: '',
     selecao: {
       categoriasAtivas: {
         salgado: true,
@@ -207,6 +233,17 @@ function validarEtapaDois(dados: DadosFormulario): ErrosFormulario {
   return erros
 }
 
+function validarContatoParaOrcamento(dados: DadosFormulario): ErrosFormulario {
+  const erros: ErrosFormulario = {}
+  if (dados.nome.trim().length < 2) {
+    erros.nome = 'Informe seu nome.'
+  }
+  if (dados.contato.trim().length < 5) {
+    erros.contato = 'Informe um contato válido.'
+  }
+  return erros
+}
+
 function validarSelecao(
   dados: DadosFormulario,
   produtos: ProdutoCalculo[],
@@ -257,6 +294,14 @@ function ConteudoPadaria({ slug }: { slug: string }) {
     useState<VelocidadeLeitura>(lerVelocidadeLeitura)
   const [leituraAtiva, setLeituraAtiva] = useState(false)
   const [leituraPausada, setLeituraPausada] = useState(false)
+  const [telefonePadaria, setTelefonePadaria] =
+    useState<TelefoneNormalizado | null>(null)
+  const [pedidoSalvo, setPedidoSalvo] = useState<PedidoSalvo | null>(null)
+  const [salvando, setSalvando] = useState(false)
+  const [erroEnvio, setErroEnvio] = useState('')
+  const [statusCopia, setStatusCopia] = useState('')
+  const [mostrarCopiaManual, setMostrarCopiaManual] = useState(false)
+  const campoCopiaRef = useRef<HTMLTextAreaElement>(null)
   const utteranceAtual = useRef<SpeechSynthesisUtterance | null>(null)
   const textoLeituraAtual = useRef('')
   const tituloResultadoRef = useRef<HTMLHeadingElement>(null)
@@ -267,6 +312,11 @@ function ConteudoPadaria({ slug }: { slug: string }) {
     setResultado(null)
     setSugestao(null)
     setErroCalculo(null)
+    setPedidoSalvo(null)
+    setTelefonePadaria(null)
+    setErroEnvio('')
+    setStatusCopia('')
+    setMostrarCopiaManual(false)
 
     try {
       const catalogo = await buscarCatalogoPadaria(slug)
@@ -280,6 +330,8 @@ function ConteudoPadaria({ slug }: { slug: string }) {
         setEstado({ status: 'catalogo-indisponivel' })
         return
       }
+
+      setTelefonePadaria(normalizarTelefoneBR(catalogo.padaria.whatsapp))
 
       setFormulario((atual) => ({
         ...atual,
@@ -458,6 +510,106 @@ function ConteudoPadaria({ slug }: { slug: string }) {
     )
   }
 
+  async function salvarPedido() {
+    if (estado.status !== 'carregado' || !resultado) return
+
+    const errosContato = validarContatoParaOrcamento(formulario.dados)
+    if (Object.keys(errosContato).length > 0) {
+      setFormulario((atual) => ({ ...atual, erros: errosContato }))
+      setAnuncio(`Erro de validação: ${Object.values(errosContato).join(' ')}`)
+      return
+    }
+    if (resultado.itens.length === 0) {
+      setErroEnvio('Selecione pelo menos um item antes de salvar o pedido.')
+      return
+    }
+
+    setSalvando(true)
+    setErroEnvio('')
+    try {
+      const id =
+        typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `00000000-0000-4000-8000-${Date.now().toString().padStart(12, '0')}`
+      const supabase = getSupabaseClient()
+      const { error } = await supabase.rpc('criar_orcamento', {
+        p_id: id,
+        p_slug: estado.catalogo.padaria.slug,
+        p_tipo_evento: formulario.dados.tipo_evento,
+        p_adultos: Number(formulario.dados.adultos),
+        p_criancas: Number(formulario.dados.criancas),
+        p_com_refeicao: formulario.dados.com_refeicao,
+        p_nome: formulario.dados.nome.trim(),
+        p_contato: formulario.dados.contato.trim(),
+        p_itens: resultado.itens.map((item) => ({
+          produto_id: item.produto.id,
+          quantidade: item.quantidade,
+        })),
+      })
+      if (error) throw new Error(error.message)
+
+      setPedidoSalvo({
+        id,
+        protocolo: formatarProtocolo(id),
+        nome: formulario.dados.nome.trim(),
+        contato: formulario.dados.contato.trim(),
+        tipoEvento: rotuloDoEvento(formulario.dados.tipo_evento),
+        adultos: Number(formulario.dados.adultos),
+        criancas: Number(formulario.dados.criancas),
+        duracaoHoras: Number(formulario.dados.duracao_horas),
+        comRefeicao: formulario.dados.com_refeicao,
+        itens: resultado.itens,
+        total: resultado.total,
+      })
+      setStatusCopia('')
+      setMostrarCopiaManual(false)
+      setAnuncio('Pedido enviado e salvo com sucesso.')
+    } catch {
+      setErroEnvio('Não foi possível salvar o pedido. Tente novamente.')
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  function montarMensagemSalva(pedido: PedidoSalvo): string {
+    return montarMensagemParaPadaria({
+      protocolo: pedido.protocolo,
+      tipoEvento: pedido.tipoEvento,
+      adultos: pedido.adultos,
+      criancas: pedido.criancas,
+      duracaoHoras: pedido.duracaoHoras,
+      comRefeicao: pedido.comRefeicao,
+      itens: pedido.itens.map((item) => ({
+        nome: item.produto.nome,
+        unidade:
+          item.produto.rendimento >= 100 ? 'cento' : 'unidade',
+        quantidade: item.quantidade,
+        subtotal: item.subtotal,
+      })),
+      total: pedido.total,
+      nome: pedido.nome,
+      contato: pedido.contato,
+    })
+  }
+
+  async function copiarMensagem(mensagem: string) {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard indisponível')
+      }
+      await navigator.clipboard.writeText(mensagem)
+      setStatusCopia('Mensagem copiada')
+      setMostrarCopiaManual(false)
+    } catch {
+      setMostrarCopiaManual(true)
+      setStatusCopia('Selecione e copie a mensagem manualmente.')
+      window.requestAnimationFrame(() => {
+        campoCopiaRef.current?.focus()
+        campoCopiaRef.current?.select()
+      })
+    }
+  }
+
   function alterarQuantidade(produtoId: string, quantidade: number) {
     if (!resultado) return
     const atualizado = ajustarQuantidade(resultado, produtoId, quantidade)
@@ -506,6 +658,10 @@ function ConteudoPadaria({ slug }: { slug: string }) {
     pararLeitura()
     setResultado(null)
     setSugestao(null)
+    setPedidoSalvo(null)
+    setErroEnvio('')
+    setStatusCopia('')
+    setMostrarCopiaManual(false)
     setErroCalculo(null)
     setCategoriasAbertas({
       salgado: true,
@@ -837,7 +993,81 @@ function ConteudoPadaria({ slug }: { slug: string }) {
             </h1>
           </header>
 
-          {erroCalculo ? (
+          {pedidoSalvo ? (
+            (() => {
+              const mensagem = montarMensagemSalva(pedidoSalvo)
+              const numeroValido =
+                telefonePadaria?.tipo === 'celular'
+                  ? telefonePadaria.numero
+                  : null
+              return (
+                <section aria-labelledby="pedido-sucesso-titulo">
+                  <div className="rounded-2xl border border-slate-700 bg-[#1E293B] p-5 shadow-xl sm:p-8">
+                    <p className="text-sm font-semibold uppercase tracking-wide text-[#38BDF8]">
+                      Pedido salvo
+                    </p>
+                    <h2
+                      id="pedido-sucesso-titulo"
+                      tabIndex={-1}
+                      className="mt-2 text-2xl font-bold"
+                    >
+                      Orçamento enviado
+                    </h2>
+                    <p className="mt-3 text-slate-300">
+                      Protocolo {pedidoSalvo.protocolo}
+                    </p>
+
+                    {numeroValido ? (
+                      <a
+                        href={montarLinkWhatsApp(numeroValido, mensagem)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Enviar este pedido para a padaria pelo WhatsApp, abre em uma nova aba"
+                        className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#38BDF8] px-5 font-bold text-slate-950 transition hover:bg-sky-300"
+                      >
+                        Enviar para a padaria pelo WhatsApp
+                      </a>
+                    ) : (
+                      <p className="mt-5 text-slate-300">
+                        A padaria responderá pelo contato que você informou.
+                      </p>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => void copiarMensagem(mensagem)}
+                      className="mt-3 min-h-11 w-full rounded-xl border border-slate-500 px-5 font-semibold text-slate-100 transition hover:bg-slate-700"
+                    >
+                      Copiar mensagem
+                    </button>
+                    <p
+                      aria-live="polite"
+                      className="mt-3 min-h-6 text-sm text-slate-300"
+                    >
+                      {statusCopia}
+                    </p>
+                    {mostrarCopiaManual && (
+                      <div className="mt-3">
+                        <label
+                          htmlFor="mensagem-copia-manual"
+                          className="block text-sm font-medium text-slate-200"
+                        >
+                          Mensagem para copiar manualmente
+                        </label>
+                        <textarea
+                          ref={campoCopiaRef}
+                          id="mensagem-copia-manual"
+                          readOnly
+                          value={mensagem}
+                          className="mt-2 min-h-40 w-full rounded-xl border border-slate-600 bg-[#0F172A] p-3 text-sm text-slate-100"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )
+            })()
+          ) : erroCalculo ? (
             <div
               role="alert"
               aria-live="assertive"
@@ -1159,6 +1389,11 @@ function ConteudoPadaria({ slug }: { slug: string }) {
               )}
 
               <div className="mt-6 flex flex-wrap gap-3">
+                {erroEnvio && (
+                  <p role="alert" className="basis-full text-sm text-red-300">
+                    {erroEnvio}
+                  </p>
+                )}
                 {sugestao &&
                   resultado.itens.some(
                     (item) =>
@@ -1176,6 +1411,14 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                       Restaurar sugestão
                     </button>
                   )}
+                <button
+                  type="button"
+                  onClick={() => void salvarPedido()}
+                  disabled={salvando || resultadoVazio(resultado)}
+                  className="min-h-12 rounded-xl bg-[#38BDF8] px-6 font-bold text-slate-950 transition enabled:hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {salvando ? 'Salvando...' : 'Salvar pedido'}
+                </button>
                 <button
                   type="button"
                   onClick={refazerCalculo}
@@ -1225,6 +1468,69 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                       Confira os dados informados e selecione Calcular para ver
                       a sugestão de produtos e quantidades.
                     </p>
+                    <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="nome"
+                          className="block text-sm font-medium text-slate-200"
+                        >
+                          Nome
+                        </label>
+                        <input
+                          id="nome"
+                          name="nome"
+                          type="text"
+                          autoComplete="name"
+                          value={formulario.dados.nome}
+                          onChange={(evento) =>
+                            atualizarCampo('nome', evento.target.value)
+                          }
+                          aria-invalid={Boolean(formulario.erros.nome)}
+                          aria-describedby={
+                            formulario.erros.nome ? 'nome-erro' : undefined
+                          }
+                          className={classesCampo}
+                        />
+                        {formulario.erros.nome && (
+                          <p id="nome-erro" className="mt-2 text-sm text-red-300">
+                            {formulario.erros.nome}
+                          </p>
+                        )}
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="contato"
+                          className="block text-sm font-medium text-slate-200"
+                        >
+                          Contato
+                        </label>
+                        <input
+                          id="contato"
+                          name="contato"
+                          type="text"
+                          autoComplete="tel"
+                          value={formulario.dados.contato}
+                          onChange={(evento) =>
+                            atualizarCampo('contato', evento.target.value)
+                          }
+                          aria-invalid={Boolean(formulario.erros.contato)}
+                          aria-describedby={
+                            formulario.erros.contato
+                              ? 'contato-erro'
+                              : undefined
+                          }
+                          className={classesCampo}
+                        />
+                        {formulario.erros.contato && (
+                          <p
+                            id="contato-erro"
+                            className="mt-2 text-sm text-red-300"
+                          >
+                            {formulario.erros.contato}
+                          </p>
+                        )}
+                      </div>
+                    </div>
                     {controlesLeitura(
                       textoTelaFormulario,
                       'Ouvir esta tela',

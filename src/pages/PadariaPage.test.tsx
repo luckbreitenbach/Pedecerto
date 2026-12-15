@@ -12,13 +12,19 @@ import {
   buscarCatalogoPadaria,
   type PadariaCatalogo,
 } from '../lib/padarias'
+import { getSupabaseClient } from '../lib/supabase'
 import { PadariaPage } from './PadariaPage'
 
 vi.mock('../lib/padarias', () => ({
   buscarCatalogoPadaria: vi.fn(),
 }))
 
+vi.mock('../lib/supabase', () => ({
+  getSupabaseClient: vi.fn(),
+}))
+
 const mockBuscarCatalogo = vi.mocked(buscarCatalogoPadaria)
+const mockGetSupabase = vi.mocked(getSupabaseClient)
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -84,6 +90,38 @@ function renderPadariaPage() {
       </Routes>
     </MemoryRouter>,
   )
+}
+
+async function calcularPedidoSimples() {
+  await screen.findByRole('heading', { name: 'Pão da Vila' })
+  fireEvent.change(screen.getByLabelText('Tipo de evento'), {
+    target: { value: 'Aniversário' },
+  })
+  fireEvent.change(screen.getByLabelText('Duração em horas'), {
+    target: { value: '3' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+  fireEvent.change(screen.getByLabelText('Número de adultos'), {
+    target: { value: '20' },
+  })
+  fireEvent.change(screen.getByLabelText('Número de crianças'), {
+    target: { value: '0' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+  for (const nome of ['Doces', 'Bolos e tortas', 'Bebidas']) {
+    fireEvent.click(
+      screen.getByRole('button', { name: `Incluir categoria ${nome}` }),
+    )
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+  fireEvent.change(screen.getByLabelText('Nome'), {
+    target: { value: 'Maria' },
+  })
+  fireEvent.change(screen.getByLabelText('Contato'), {
+    target: { value: '(51) 99999-9999' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Calcular' }))
+  await screen.findByRole('heading', { name: 'Resumo do evento' })
 }
 
 describe('PadariaPage', () => {
@@ -621,5 +659,85 @@ describe('PadariaPage', () => {
     expect(
       screen.getByRole('button', { name: /Risole/ }).getAttribute('aria-pressed'),
     ).toBe('true')
+  })
+
+  it('shows a WhatsApp link when the bakery has a valid mobile number', async () => {
+    mockBuscarCatalogo.mockResolvedValue({
+      ...catalogo,
+      padaria: {
+        ...catalogo.padaria,
+        whatsapp: '(51) 99999-9999',
+      },
+    })
+    mockGetSupabase.mockReturnValue({
+      rpc: vi.fn().mockResolvedValue({ error: null }),
+    } as never)
+    renderPadariaPage()
+    await calcularPedidoSimples()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar pedido' }))
+
+    const link = await screen.findByRole('link', {
+      name: 'Enviar este pedido para a padaria pelo WhatsApp, abre em uma nova aba',
+    })
+    expect(link.getAttribute('href')).toMatch(/^https:\/\/wa\.me\/5551\d{9}\?text=/)
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+  })
+
+  it('does not show WhatsApp for a missing or fixed bakery number', async () => {
+    mockGetSupabase.mockReturnValue({
+      rpc: vi.fn().mockResolvedValue({ error: null }),
+    } as never)
+
+    mockBuscarCatalogo.mockResolvedValue(catalogo)
+    const { unmount } = renderPadariaPage()
+    await calcularPedidoSimples()
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar pedido' }))
+    expect(await screen.findByText(
+      'A padaria responderá pelo contato que você informou.',
+    )).toBeTruthy()
+    expect(screen.queryByRole('link', {
+      name: 'Enviar este pedido para a padaria pelo WhatsApp, abre em uma nova aba',
+    })).toBeNull()
+
+    unmount()
+    mockBuscarCatalogo.mockResolvedValue({
+      ...catalogo,
+      padaria: {
+        ...catalogo.padaria,
+        whatsapp: '(51) 3333-4444',
+      },
+    })
+    renderPadariaPage()
+    await calcularPedidoSimples()
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar pedido' }))
+    expect(await screen.findByText(
+      'A padaria responderá pelo contato que você informou.',
+    )).toBeTruthy()
+  })
+
+  it('offers manual copy when the Clipboard API fails', async () => {
+    mockBuscarCatalogo.mockResolvedValue(catalogo)
+    mockGetSupabase.mockReturnValue({
+      rpc: vi.fn().mockResolvedValue({ error: null }),
+    } as never)
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: {
+        writeText: vi.fn().mockRejectedValue(new Error('blocked')),
+      },
+    })
+    renderPadariaPage()
+    await calcularPedidoSimples()
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar pedido' }))
+    await screen.findByRole('heading', { name: 'Orçamento enviado' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar mensagem' }))
+
+    expect(await screen.findByText(
+      'Selecione e copie a mensagem manualmente.',
+    )).toBeTruthy()
+    expect(screen.getByLabelText('Mensagem para copiar manualmente')).toBeTruthy()
   })
 })
