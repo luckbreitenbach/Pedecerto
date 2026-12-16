@@ -292,7 +292,7 @@ export function PedidoDetalhePage({
               href={montarLinkWhatsApp(telefoneCliente.numero, mensagemCliente)}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Chamar o cliente no WhatsApp, abre em uma nova aba"
+              aria-label="Chamar no WhatsApp (abre em uma nova aba)"
               className="mt-4 inline-flex min-h-12 items-center rounded-lg bg-[#38BDF8] px-4 font-bold text-slate-950"
             >
               Chamar no WhatsApp

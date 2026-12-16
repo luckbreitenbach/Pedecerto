@@ -206,7 +206,7 @@ describe('páginas administrativas de pedidos', () => {
     )
 
     const link = await screen.findByRole('link', {
-      name: 'Chamar o cliente no WhatsApp, abre em uma nova aba',
+      name: 'Chamar no WhatsApp (abre em uma nova aba)',
     })
     expect(link.getAttribute('href')).toContain('https://wa.me/5551999999999?text=')
     expect(link.getAttribute('target')).toBe('_blank')

@@ -131,29 +131,81 @@
 
   /*
    * Imprime só o documento: esconde cabeçalho do site, menus, botões e
-   * avisos. A técnica de visibility mantém o documento no fluxo e
-   * permite posicioná-lo no topo da página sem depender da estrutura
-   * da página que o hospeda (cliente ou painel).
+   * avisos, sem depender da estrutura da página que o hospeda (cliente
+   * ou painel).
+   *
+   * Só esconder com visibility não basta: o conteúdo escondido continua
+   * ocupando altura no fluxo e gera páginas em branco depois do
+   * documento (visto no e2e com 50 itens). Por isso, quando há um
+   * documento na página, tudo que não é ele, ancestral dele ou
+   * descendente dele sai do fluxo com display: none (:has, suportado
+   * nos navegadores atuais), e os ancestrais perdem margens, paddings
+   * e fundos do layout da tela.
    */
-  body * {
-    visibility: hidden;
+  body:has(.documento-orcamento)
+    *:not(:has(.documento-orcamento)):not(.documento-orcamento):not(
+      .documento-orcamento *
+    ) {
+    display: none !important;
   }
 
-  .documento-orcamento,
-  .documento-orcamento * {
-    visibility: visible;
+  body:has(.documento-orcamento),
+  body:has(.documento-orcamento) *:has(.documento-orcamento) {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    /* Sem isto, o min-h-screen do layout da tela força altura de tela
+       cheia no papel e empurra o fim do documento para outra página. */
+    min-height: 0 !important;
+    height: auto !important;
+    background: transparent !important;
   }
 
   .documento-orcamento {
-    position: absolute;
-    top: 0;
-    left: 0;
     width: 100%;
     background: #ffffff;
     color: #000000;
     padding: 0;
     border-radius: 0;
-    font-size: 11pt;
+    font-size: 10.5pt;
+    line-height: 1.4;
+  }
+
+  /*
+   * Tipografia de impressão mais compacta que a da tela, para um
+   * orçamento típico (8 itens) caber em uma página A4 sem deixar o
+   * total sozinho na página seguinte.
+   */
+  .documento-orcamento__padaria {
+    font-size: 1.1rem;
+  }
+
+  .documento-orcamento__titulo {
+    font-size: 1.4rem;
+    margin-top: 0.5rem;
+  }
+
+  .documento-orcamento__evento,
+  .documento-orcamento__cliente {
+    margin-top: 0.75rem;
+  }
+
+  .documento-orcamento__tabela {
+    margin-top: 1rem;
+    font-size: 10pt;
+  }
+
+  .documento-orcamento__tabela caption {
+    padding-bottom: 0.35rem;
+  }
+
+  .documento-orcamento__tabela th,
+  .documento-orcamento__tabela td {
+    padding: 0.2rem 0.5rem;
+  }
+
+  .documento-orcamento__rodape {
+    margin-top: 1rem;
   }
 
   .documento-orcamento__tabela th,
@@ -181,14 +233,24 @@
     page-break-inside: avoid;
   }
 
-  /* Mantém o total geral junto da última linha da tabela. */
+  /*
+   * Mantém o total geral junto da última linha da tabela, uma única
+   * vez: sem isto o navegador trata o tfoot como rodapé repetido
+   * (table-footer-group) e imprime o total em todas as páginas.
+   */
   .documento-orcamento__tabela tfoot {
+    display: table-row-group;
     break-inside: avoid;
     page-break-inside: avoid;
+    /* Não deixar o total sozinho no topo da página seguinte. */
+    break-before: avoid;
+    page-break-before: avoid;
   }
 
   .documento-orcamento__rodape {
     break-inside: avoid;
     page-break-inside: avoid;
+    break-before: avoid;
+    page-break-before: avoid;
   }
 }
