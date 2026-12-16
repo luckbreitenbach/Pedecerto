@@ -1022,7 +1022,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                         href={montarLinkWhatsApp(numeroValido, mensagem)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        aria-label="Enviar este pedido para a padaria pelo WhatsApp, abre em uma nova aba"
+                        aria-label="Enviar para a padaria pelo WhatsApp (abre em uma nova aba)"
                         className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#38BDF8] px-5 font-bold text-slate-950 transition hover:bg-sky-300"
                       >
                         Enviar para a padaria pelo WhatsApp
@@ -1205,12 +1205,11 @@ function ConteudoPadaria({ slug }: { slug: string }) {
 
                   return (
                     <section key={categoria} aria-label={nome}>
-                      <h3 aria-label={nome} className="text-lg font-bold">
+                      <h3 className="text-lg font-bold">
                         <button
                           type="button"
                           aria-expanded={aberta}
                           aria-controls={`grupo-${categoria}`}
-                          aria-label={`${aberta ? 'Recolher' : 'Expandir'} categoria ${nome}`}
                           onClick={() =>
                             setCategoriasAbertas((atuais) => ({
                               ...atuais,

@@ -641,23 +641,25 @@ export function RegrasPage({ padariaId }: Props) {
         </div>
       ) : (
         <>
-          <div className="mt-5 flex gap-2 overflow-x-auto pb-2" role="tablist" aria-label="Tipos de evento">
-            {eventos.map((evento) => (
-              <button
-                key={evento}
-                type="button"
-                role="tab"
-                aria-selected={evento === eventoAtual}
-                onClick={() => setEventoSelecionado(evento)}
-                className={`min-h-11 shrink-0 rounded-lg px-4 font-semibold ${
-                  evento === eventoAtual
-                    ? 'bg-[#38BDF8] text-slate-950'
-                    : 'border border-slate-600 bg-[#1E293B] text-slate-200'
-                }`}
-              >
-                {rotuloDoEvento(evento)}
-              </button>
-            ))}
+          <div className="mt-5 flex gap-2 overflow-x-auto pb-2">
+            <div className="flex gap-2" role="tablist" aria-label="Tipos de evento">
+              {eventos.map((evento) => (
+                <button
+                  key={evento}
+                  type="button"
+                  role="tab"
+                  aria-selected={evento === eventoAtual}
+                  onClick={() => setEventoSelecionado(evento)}
+                  className={`min-h-11 shrink-0 rounded-lg px-4 font-semibold ${
+                    evento === eventoAtual
+                      ? 'bg-[#38BDF8] text-slate-950'
+                      : 'border border-slate-600 bg-[#1E293B] text-slate-200'
+                  }`}
+                >
+                  {rotuloDoEvento(evento)}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={abrirCriacao}

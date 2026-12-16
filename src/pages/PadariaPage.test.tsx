@@ -475,27 +475,27 @@ describe('PadariaPage', () => {
     expect(screen.getByText('R$ 97,50')).toBeTruthy()
     expect(screen.getByText('3 horas')).toBeTruthy()
     expect(screen.getByText('Não')).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Salgados' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: /^Salgados/ })).toBeTruthy()
     expect(
       screen
-        .getByRole('button', { name: 'Recolher categoria Salgados' })
+        .getByRole('button', { name: /^Salgados\s*R\$/ })
         .getAttribute('aria-expanded'),
     ).toBe('true')
     fireEvent.click(
-      screen.getByRole('button', { name: 'Recolher categoria Salgados' }),
+      screen.getByRole('button', { name: /^Salgados\s*R\$/ }),
     )
     expect(
       screen
-        .getByRole('button', { name: 'Expandir categoria Salgados' })
+        .getByRole('button', { name: /^Salgados\s*R\$/ })
         .getAttribute('aria-expanded'),
     ).toBe('false')
     expect(screen.queryByLabelText('Quantidade de Coxinha')).toBeNull()
     fireEvent.click(
-      screen.getByRole('button', { name: 'Expandir categoria Salgados' }),
+      screen.getByRole('button', { name: /^Salgados\s*R\$/ }),
     )
     expect(
       screen
-        .getByRole('button', { name: 'Recolher categoria Salgados' })
+        .getByRole('button', { name: /^Salgados\s*R\$/ })
         .getAttribute('aria-expanded'),
     ).toBe('true')
     expect(screen.getByText('Como calculamos')).toBeTruthy()
@@ -678,7 +678,7 @@ describe('PadariaPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Salvar pedido' }))
 
     const link = await screen.findByRole('link', {
-      name: 'Enviar este pedido para a padaria pelo WhatsApp, abre em uma nova aba',
+      name: 'Enviar para a padaria pelo WhatsApp (abre em uma nova aba)',
     })
     expect(link.getAttribute('href')).toMatch(/^https:\/\/wa\.me\/5551\d{9}\?text=/)
     expect(link.getAttribute('target')).toBe('_blank')
@@ -698,7 +698,7 @@ describe('PadariaPage', () => {
       'A padaria responderá pelo contato que você informou.',
     )).toBeTruthy()
     expect(screen.queryByRole('link', {
-      name: 'Enviar este pedido para a padaria pelo WhatsApp, abre em uma nova aba',
+      name: 'Enviar para a padaria pelo WhatsApp (abre em uma nova aba)',
     })).toBeNull()
 
     unmount()

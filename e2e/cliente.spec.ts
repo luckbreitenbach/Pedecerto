@@ -146,7 +146,7 @@ test.describe('cliente em /piloto', () => {
     ).toBeVisible()
 
     const link = page.getByRole('link', {
-      name: /Enviar este pedido para a padaria pelo WhatsApp/,
+      name: /Enviar para a padaria pelo WhatsApp/,
     })
     const href = await link.getAttribute('href')
     expect(href).toBeTruthy()
