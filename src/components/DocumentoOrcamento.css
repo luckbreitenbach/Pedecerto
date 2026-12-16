@@ -1,0 +1,181 @@
+/*
+ * Documento de orçamento: cartão branco de leitura na tela e documento
+ * limpo na impressão (A4, preto sobre branco), independente do tema
+ * escuro do site. Sem imagens nem ícones decorativos.
+ */
+
+.documento-orcamento {
+  background: #ffffff;
+  color: #111111;
+  font-family: Georgia, 'Times New Roman', Times, serif;
+  line-height: 1.5;
+  padding: 2rem;
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.documento-orcamento__padaria {
+  font-size: 1.25rem;
+  font-weight: bold;
+  margin: 0;
+}
+
+.documento-orcamento__whatsapp {
+  margin: 0.125rem 0 0;
+}
+
+.documento-orcamento__titulo {
+  font-size: 1.75rem;
+  margin: 1rem 0 0;
+}
+
+.documento-orcamento__protocolo {
+  white-space: nowrap;
+}
+
+.documento-orcamento__emissao {
+  margin: 0.25rem 0 0;
+}
+
+.documento-orcamento__evento,
+.documento-orcamento__cliente {
+  margin-top: 1.25rem;
+}
+
+.documento-orcamento__evento h2,
+.documento-orcamento__cliente h2 {
+  font-size: 1.05rem;
+  margin: 0 0 0.25rem;
+}
+
+.documento-orcamento__evento p,
+.documento-orcamento__cliente p {
+  margin: 0;
+}
+
+.documento-orcamento__tabela {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 1.5rem;
+  font-size: 0.95rem;
+}
+
+.documento-orcamento__tabela caption {
+  text-align: left;
+  font-weight: bold;
+  padding-bottom: 0.5rem;
+}
+
+.documento-orcamento__tabela th,
+.documento-orcamento__tabela td {
+  border: 1px solid #999999;
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.documento-orcamento__tabela .documento-orcamento__numero {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.documento-orcamento__categoria th {
+  font-size: 1rem;
+  border-bottom: 2px solid #111111;
+}
+
+.documento-orcamento__item {
+  font-weight: normal;
+}
+
+.documento-orcamento__subtotal-categoria th,
+.documento-orcamento__subtotal-categoria td {
+  font-weight: bold;
+}
+
+.documento-orcamento__total th,
+.documento-orcamento__total td {
+  font-size: 1.15rem;
+  font-weight: bold;
+  border-top: 2px solid #111111;
+}
+
+.documento-orcamento__rodape {
+  margin-top: 1.5rem;
+  font-size: 0.9rem;
+}
+
+.documento-orcamento__rodape p {
+  margin: 0.25rem 0 0;
+}
+
+@page {
+  size: A4;
+  margin: 15mm;
+}
+
+@media print {
+  /*
+   * Imprime só o documento: esconde cabeçalho do site, menus, botões e
+   * avisos. A técnica de visibility mantém o documento no fluxo e
+   * permite posicioná-lo no topo da página sem depender da estrutura
+   * da página que o hospeda (cliente ou painel).
+   */
+  body * {
+    visibility: hidden;
+  }
+
+  .documento-orcamento,
+  .documento-orcamento * {
+    visibility: visible;
+  }
+
+  .documento-orcamento {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    background: #ffffff;
+    color: #000000;
+    padding: 0;
+    border-radius: 0;
+    font-size: 11pt;
+  }
+
+  .documento-orcamento__tabela th,
+  .documento-orcamento__tabela td {
+    border-color: #666666;
+  }
+
+  .documento-orcamento__categoria th {
+    border-bottom-color: #000000;
+  }
+
+  .documento-orcamento__total th,
+  .documento-orcamento__total td {
+    border-top-color: #000000;
+  }
+
+  /* Repete o cabeçalho da tabela em cada página. */
+  .documento-orcamento__tabela thead {
+    display: table-header-group;
+  }
+
+  /* Não quebra uma linha da tabela entre páginas. */
+  .documento-orcamento__tabela tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* Mantém o total geral junto da última linha da tabela. */
+  .documento-orcamento__tabela tfoot {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .documento-orcamento__rodape {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
