@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import {
   conferirQuantidades,
   expect,
@@ -122,6 +123,35 @@ test.describe('cliente em /piloto', () => {
 
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
     await expect(page).toHaveTitle(tituloOriginal)
+  })
+
+  test('baixar PDF na tela de sucesso gera arquivo com nome do orçamento', async ({
+    page,
+  }) => {
+    await instalarMocksSupabase(page)
+    await preencherAteResultado(page)
+    await page.getByRole('button', { name: 'Salvar pedido' }).click()
+    await expect(
+      page.getByRole('heading', { name: 'Orçamento enviado' }),
+    ).toBeVisible()
+
+    const botao = page.getByRole('button', { name: 'Baixar PDF' })
+    await expect(botao).toBeVisible()
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      botao.click(),
+    ])
+    expect(download.suggestedFilename()).toMatch(
+      /^Orcamento-[A-Z0-9]{8}-PadariaPiloto\.pdf$/,
+    )
+    const caminho = await download.path()
+    expect(caminho).toBeTruthy()
+    const conteudo = await readFile(caminho as string)
+    expect(conteudo.subarray(0, 4).toString()).toBe('%PDF')
+    expect(conteudo.length).toBeGreaterThan(1000)
+    await expect(
+      page.getByText(/PDF do orçamento gerado/),
+    ).toBeAttached()
   })
 
   test('duplo clique no envio gera uma só chamada', async ({ page }) => {

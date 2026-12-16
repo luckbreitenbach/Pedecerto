@@ -327,6 +327,9 @@ describe('páginas administrativas de pedidos', () => {
     const botao = await screen.findByRole('button', {
       name: 'Imprimir ou salvar em PDF',
     })
+    expect(
+      screen.getByRole('button', { name: 'Baixar PDF' }),
+    ).toBeTruthy()
     const area = container.querySelector('.area-impressao-orcamento')
     expect(area?.textContent).toContain('Coxinha')
     expect(area?.textContent).toMatch(/R\$\s150,00/)

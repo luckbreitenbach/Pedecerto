@@ -32,6 +32,7 @@ import {
   filtrarCatalogoSelecionado,
   type SelecaoCatalogo,
 } from '../lib/selecaoCatalogo'
+import { BotaoBaixarPdfOrcamento } from '../components/BotaoBaixarPdfOrcamento'
 import { BotaoImprimirOrcamento } from '../components/BotaoImprimirOrcamento'
 import { montarModeloOrcamento } from '../lib/modeloOrcamento'
 import { rotularTipoEvento, rotulosCategoria } from '../lib/rotulos'
@@ -1071,10 +1072,14 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                     >
                       Copiar mensagem
                     </button>
-                    <div className="mt-3">
+                    <div className="mt-3 grid gap-3">
                       <BotaoImprimirOrcamento
                         modelo={modeloDocumento}
                         className="min-h-11 w-full rounded-xl border border-slate-500 px-5 font-semibold text-slate-100 transition hover:bg-slate-700"
+                      />
+                      <BotaoBaixarPdfOrcamento
+                        modelo={modeloDocumento}
+                        className="min-h-11 w-full rounded-xl border border-slate-500 px-5 font-semibold text-slate-100 transition hover:bg-slate-700 disabled:cursor-wait disabled:opacity-70"
                       />
                     </div>
                     <p

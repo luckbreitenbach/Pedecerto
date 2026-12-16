@@ -766,6 +766,9 @@ describe('PadariaPage', () => {
     const botao = screen.getByRole('button', {
       name: 'Imprimir ou salvar em PDF',
     })
+    expect(
+      screen.getByRole('button', { name: 'Baixar PDF' }),
+    ).toBeTruthy()
     const area = container.querySelector('.area-impressao-orcamento')
     expect(area?.textContent).toContain('Coxinha')
     expect(area?.textContent).toContain(totalNaTela)

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { BotaoBaixarPdfOrcamento } from '../../components/BotaoBaixarPdfOrcamento'
 import { BotaoImprimirOrcamento } from '../../components/BotaoImprimirOrcamento'
 import type { Categoria } from '../../lib/database.types'
 import { formatarMoeda } from '../../lib/formatacao'
@@ -349,10 +350,16 @@ export function PedidoDetalhePage({
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-700 bg-[#1E293B] p-5">
         <p className="text-xl font-bold">Total: {formatarMoeda(pedido.total)}</p>
-        <BotaoImprimirOrcamento
-          modelo={modeloDocumento}
-          className="min-h-12 rounded-lg border border-[#38BDF8] px-4 font-semibold text-[#38BDF8] transition hover:bg-slate-800"
-        />
+        <div className="flex flex-wrap gap-3">
+          <BotaoImprimirOrcamento
+            modelo={modeloDocumento}
+            className="min-h-12 rounded-lg border border-[#38BDF8] px-4 font-semibold text-[#38BDF8] transition hover:bg-slate-800"
+          />
+          <BotaoBaixarPdfOrcamento
+            modelo={modeloDocumento}
+            className="min-h-12 rounded-lg border border-slate-500 px-4 font-semibold text-slate-100 transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-70"
+          />
+        </div>
       </div>
     </section>
   )
