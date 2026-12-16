@@ -79,6 +79,51 @@ npm run build
 npm run lint
 ```
 
+### Testes ponta a ponta (Playwright)
+
+Os testes E2E rodam em modo headless, em viewport de celular (360 px) e
+desktop, e **não usam credenciais, banco real nem chave `service_role`**:
+o app sobe com uma URL/chave fictícias do Supabase e todas as chamadas
+(REST, Auth e a RPC `criar_orcamento`) são interceptadas com mocks de
+rede do próprio Playwright (`page.route`, em `e2e/fixtures.ts`), com uma
+padaria "piloto" de exemplo. Os testes E2E não entram no build do app.
+
+Primeira vez (local ou GitHub Codespaces), instale as dependências e o
+navegador Chromium do Playwright:
+
+```bash
+npm install
+npx playwright install chromium
+```
+
+Em um Linux sem as bibliotecas do navegador (por exemplo, uma imagem
+mínima de CI), use a variante que também instala as dependências do
+sistema (requer `sudo`):
+
+```bash
+npx playwright install --with-deps chromium
+```
+
+No GitHub Codespaces, o comando sem `--with-deps` costuma ser
+suficiente; se o navegador reclamar de biblioteca faltando, rode a
+variante com `--with-deps`.
+
+Para rodar a suíte completa (o servidor de desenvolvimento sobe
+automaticamente na porta 4173, com as variáveis fictícias de teste):
+
+```bash
+npm run e2e
+```
+
+Também há o atalho `npm run e2e:install` para instalar o Chromium.
+Para rodar um arquivo ou projeto específico:
+
+```bash
+npm run e2e -- e2e/cliente.spec.ts
+npm run e2e -- --project=celular-360
+npm run e2e -- --project=desktop
+```
+
 ## Funcionalidades prontas
 
 - Cálculo de quantidades e valores por produto e categoria.

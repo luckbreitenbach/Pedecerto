@@ -20,5 +20,8 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Os testes ponta a ponta (Playwright) rodam com `npm run e2e`,
+    // fora do Vitest e fora do build.
+    exclude: ['**/node_modules/**', '**/dist/**', 'e2e/**'],
   },
 })
