@@ -740,4 +740,40 @@ describe('PadariaPage', () => {
     )).toBeTruthy()
     expect(screen.getByLabelText('Mensagem para copiar manualmente')).toBeTruthy()
   })
+
+  it('mostra imprimir na tela de sucesso com os mesmos itens e total da tela', async () => {
+    mockBuscarCatalogo.mockResolvedValue(catalogo)
+    mockGetSupabase.mockReturnValue({
+      rpc: vi.fn().mockResolvedValue({ error: null }),
+    } as never)
+    document.title = 'Pedecerto'
+    let tituloNaImpressao = ''
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      tituloNaImpressao = document.title
+    })
+    const { container } = renderPadariaPage()
+    await calcularPedidoSimples()
+
+    const totalNaTela = screen
+      .getAllByText('Total geral')
+      .map((elemento) => elemento.closest('div')?.querySelector('dd')?.textContent)
+      .find(Boolean)
+    expect(totalNaTela).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar pedido' }))
+    await screen.findByRole('heading', { name: 'Orçamento enviado' })
+
+    const botao = screen.getByRole('button', {
+      name: 'Imprimir ou salvar em PDF',
+    })
+    const area = container.querySelector('.area-impressao-orcamento')
+    expect(area?.textContent).toContain('Coxinha')
+    expect(area?.textContent).toContain(totalNaTela)
+    expect(area?.textContent).toContain('Maria')
+
+    fireEvent.click(botao)
+    expect(tituloNaImpressao).toMatch(/^Orcamento-[A-Z0-9]{8}-PaoDaVila$/)
+    fireEvent(window, new Event('afterprint'))
+    expect(document.title).toBe('Pedecerto')
+  })
 })

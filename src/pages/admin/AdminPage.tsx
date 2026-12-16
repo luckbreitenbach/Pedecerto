@@ -344,6 +344,7 @@ export function AdminPage() {
                   <PedidoDetalhePage
                     padariaId={padaria.padaria.id}
                     padariaNome={padaria.padaria.nome}
+                    padariaWhatsapp={padaria.padaria.whatsapp}
                   />
                 </Suspense>
               }

@@ -110,12 +110,25 @@
   margin: 0.25rem 0 0;
 }
 
+/*
+ * Área que só existe para impressão: escondida na tela (inclusive de
+ * leitores de tela, para não duplicar o h1 da página) e visível apenas
+ * em @media print.
+ */
+.area-impressao-orcamento {
+  display: none;
+}
+
 @page {
   size: A4;
   margin: 15mm;
 }
 
 @media print {
+  .area-impressao-orcamento {
+    display: block;
+  }
+
   /*
    * Imprime só o documento: esconde cabeçalho do site, menus, botões e
    * avisos. A técnica de visibility mantém o documento no fluxo e

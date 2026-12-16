@@ -78,6 +78,52 @@ test.describe('cliente em /piloto', () => {
     ).toBeVisible()
   })
 
+  test('imprimir na tela de sucesso define nome de arquivo e restaura o título', async ({
+    page,
+  }) => {
+    await instalarMocksSupabase(page)
+    // Simula a janela de impressão registrando o título no momento dela.
+    await page.addInitScript(() => {
+      const janela = window as unknown as { __tituloImpressao?: string }
+      window.print = () => {
+        janela.__tituloImpressao = document.title
+      }
+    })
+
+    await preencherAteResultado(page)
+    await page.getByRole('button', { name: 'Salvar pedido' }).click()
+    await expect(
+      page.getByRole('heading', { name: 'Orçamento enviado' }),
+    ).toBeVisible()
+
+    const tituloOriginal = await page.title()
+    const botao = page.getByRole('button', {
+      name: 'Imprimir ou salvar em PDF',
+    })
+    await expect(botao).toBeVisible()
+    // Documento escondido na tela, presente só para impressão.
+    await expect(page.locator('.area-impressao-orcamento')).toBeHidden()
+    await expect(
+      page.locator('.area-impressao-orcamento'),
+    ).toContainText('Bolinha de queijo')
+
+    await botao.click()
+    const tituloImpressao = await page.evaluate(
+      () =>
+        (window as unknown as { __tituloImpressao?: string })
+          .__tituloImpressao,
+    )
+    expect(tituloImpressao).toMatch(
+      /^Orcamento-[A-Z0-9]{8}-PadariaPiloto$/,
+    )
+    await expect(
+      page.getByText('Abrindo a janela de impressão'),
+    ).toBeAttached()
+
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+    await expect(page).toHaveTitle(tituloOriginal)
+  })
+
   test('duplo clique no envio gera uma só chamada', async ({ page }) => {
     const registro = await instalarMocksSupabase(page, { rpc: 'lento' })
 

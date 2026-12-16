@@ -32,6 +32,8 @@ import {
   filtrarCatalogoSelecionado,
   type SelecaoCatalogo,
 } from '../lib/selecaoCatalogo'
+import { BotaoImprimirOrcamento } from '../components/BotaoImprimirOrcamento'
+import { montarModeloOrcamento } from '../lib/modeloOrcamento'
 import { rotularTipoEvento, rotulosCategoria } from '../lib/rotulos'
 import { getSupabaseClient } from '../lib/supabase'
 import { formatarProtocolo } from '../lib/pedidos'
@@ -1000,6 +1002,35 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                 telefonePadaria?.tipo === 'celular'
                   ? telefonePadaria.numero
                   : null
+              // Documento para impressão montado só com dados já em
+              // memória: itens/quantidades/total que o cliente viu,
+              // protocolo, nome/contato digitados e a padaria carregada.
+              const modeloDocumento = montarModeloOrcamento({
+                id: pedidoSalvo.id,
+                padaria: {
+                  nome: estado.catalogo.padaria.nome,
+                  whatsapp: estado.catalogo.padaria.whatsapp,
+                },
+                emitidoEm: new Date(),
+                evento: {
+                  tipoEvento: pedidoSalvo.tipoEvento,
+                  rotuloTipoEvento: pedidoSalvo.tipoEvento,
+                  adultos: pedidoSalvo.adultos,
+                  criancas: pedidoSalvo.criancas,
+                  duracaoHoras: pedidoSalvo.duracaoHoras,
+                  comRefeicao: pedidoSalvo.comRefeicao,
+                },
+                itens: pedidoSalvo.itens.map((item) => ({
+                  nome: item.produto.nome,
+                  categoria: item.produto.categoria,
+                  quantidade: item.quantidade,
+                  valorUnitario: item.produto.preco,
+                })),
+                cliente: {
+                  nome: pedidoSalvo.nome,
+                  contato: pedidoSalvo.contato,
+                },
+              })
               return (
                 <section aria-labelledby="pedido-sucesso-titulo">
                   <div className="rounded-2xl border border-slate-700 bg-[#1E293B] p-5 shadow-xl sm:p-8">
@@ -1040,6 +1071,12 @@ function ConteudoPadaria({ slug }: { slug: string }) {
                     >
                       Copiar mensagem
                     </button>
+                    <div className="mt-3">
+                      <BotaoImprimirOrcamento
+                        modelo={modeloDocumento}
+                        className="min-h-11 w-full rounded-xl border border-slate-500 px-5 font-semibold text-slate-100 transition hover:bg-slate-700"
+                      />
+                    </div>
                     <p
                       aria-live="polite"
                       className="mt-3 min-h-6 text-sm text-slate-300"

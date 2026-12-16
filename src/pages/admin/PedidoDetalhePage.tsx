@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { BotaoImprimirOrcamento } from '../../components/BotaoImprimirOrcamento'
 import type { Categoria } from '../../lib/database.types'
 import { formatarMoeda } from '../../lib/formatacao'
+import { montarModeloOrcamento } from '../../lib/modeloOrcamento'
 import { formatarDataPedido, formatarProtocolo } from '../../lib/pedidos'
 import { rotularTipoEvento, rotulosCategoria } from '../../lib/rotulos'
 import { getSupabaseClient } from '../../lib/supabase'
@@ -12,7 +14,12 @@ import {
   normalizarTelefoneBR,
 } from '../../lib/whatsapp'
 
-type Props = { padariaId: string; padariaNome?: string }
+type Props = {
+  padariaId: string
+  padariaNome?: string
+  /** WhatsApp já carregado pelo painel (usePadariaDoDono); sem leitura nova. */
+  padariaWhatsapp?: string | null
+}
 
 type Pedido = {
   id: string
@@ -42,6 +49,7 @@ type ProdutoPedido = {
 export function PedidoDetalhePage({
   padariaId,
   padariaNome = 'Minha padaria',
+  padariaWhatsapp = null,
 }: Props) {
   const { id } = useParams()
   const [estado, setEstado] = useState<'carregando' | 'pronto' | 'nao-encontrado' | 'erro'>('carregando')
@@ -202,6 +210,32 @@ export function PedidoDetalhePage({
   )
     ? pedido.contato_cliente.trim()
     : null
+  // Documento para impressão com os dados do pedido já lidos nesta página;
+  // itens_orcamento não guarda preço unitário, então ele é derivado do
+  // subtotal salvo. A duração não é salva e fica fora do documento.
+  const modeloDocumento = montarModeloOrcamento({
+    id: pedido.id,
+    padaria: { nome: padariaNome, whatsapp: padariaWhatsapp },
+    emitidoEm: pedido.criado_em,
+    evento: {
+      tipoEvento: pedido.tipo_evento,
+      rotuloTipoEvento: rotuloEvento,
+      adultos: pedido.adultos,
+      criancas: pedido.criancas,
+      comRefeicao: pedido.com_refeicao,
+    },
+    itens: itens.map((item) => ({
+      nome: item.produto.nome,
+      categoria: item.produto.categoria,
+      quantidade: item.quantidade,
+      valorUnitario:
+        item.quantidade > 0 ? item.subtotal / item.quantidade : 0,
+    })),
+    cliente: {
+      nome: pedido.nome_cliente,
+      contato: pedido.contato_cliente,
+    },
+  })
 
   return (
     <section>
@@ -313,8 +347,12 @@ export function PedidoDetalhePage({
         })}
       </div>
 
-      <div className="mt-5 flex justify-end rounded-2xl border border-slate-700 bg-[#1E293B] p-5">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-700 bg-[#1E293B] p-5">
         <p className="text-xl font-bold">Total: {formatarMoeda(pedido.total)}</p>
+        <BotaoImprimirOrcamento
+          modelo={modeloDocumento}
+          className="min-h-12 rounded-lg border border-[#38BDF8] px-4 font-semibold text-[#38BDF8] transition hover:bg-slate-800"
+        />
       </div>
     </section>
   )

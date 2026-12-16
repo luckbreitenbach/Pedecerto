@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getSupabaseClient } from '../../lib/supabase'
@@ -155,9 +155,10 @@ describe('páginas administrativas de pedidos', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('Cliente Teste')).toBeTruthy()
-    expect(screen.getByText('Coxinha')).toBeTruthy()
-    expect(screen.getByText('Salgados')).toBeTruthy()
+    // Nome, item e categoria aparecem na tela e no documento de impressão.
+    expect((await screen.findAllByText('Cliente Teste')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Coxinha').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Salgados').length).toBeGreaterThan(0)
   })
 
   it('mostra WhatsApp para celular e mailto para e-mail', async () => {
@@ -254,5 +255,87 @@ describe('páginas administrativas de pedidos', () => {
       name: 'Responder por e-mail',
     })
     expect(link.getAttribute('href')).toContain('mailto:maria@example.com?subject=')
+  })
+
+  it('mostra imprimir no detalhe com os mesmos itens e total do pedido', async () => {
+    const pedidoQuery = queryEncadeada({
+      data: {
+        id: 'ab12cd34-5678-4abc-8def-123456789abc',
+        tipo_evento: 'aniversario',
+        adultos: 20,
+        criancas: 0,
+        com_refeicao: false,
+        total: 150,
+        nome_cliente: 'Cliente Teste',
+        contato_cliente: '(51) 99999-9999',
+        criado_em: '2026-12-14T14:00:00Z',
+      },
+      error: null,
+    })
+    const itensQuery = queryEncadeada({
+      data: [{
+        id: 'item-1',
+        produto_id: 'produto-1',
+        quantidade: 2,
+        subtotal: 150,
+      }],
+      error: null,
+    })
+    const produtosQuery = queryEncadeada({
+      data: [{
+        id: 'produto-1',
+        nome: 'Coxinha',
+        categoria: 'salgado',
+      }],
+      error: null,
+    })
+    const regrasQuery = queryEncadeada({
+      data: { tipo_evento: 'aniversario', rotulo: 'Aniversário' },
+      error: null,
+    })
+    mockGetSupabase.mockReturnValue({
+      from: vi.fn((tabela: string) => {
+        if (tabela === 'orcamentos') return pedidoQuery
+        if (tabela === 'itens_orcamento') return itensQuery
+        if (tabela === 'produtos') return produtosQuery
+        return regrasQuery
+      }),
+    } as never)
+    document.title = 'Painel Pedecerto'
+    let tituloNaImpressao = ''
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      tituloNaImpressao = document.title
+    })
+
+    const { container } = render(
+      <MemoryRouter initialEntries={['/admin/pedidos/ab12cd34']}>
+        <Routes>
+          <Route
+            path="/admin/pedidos/:id"
+            element={
+              <PedidoDetalhePage
+                padariaId="padaria-1"
+                padariaNome="Pão da Vila"
+                padariaWhatsapp="(51) 99999-8888"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const botao = await screen.findByRole('button', {
+      name: 'Imprimir ou salvar em PDF',
+    })
+    const area = container.querySelector('.area-impressao-orcamento')
+    expect(area?.textContent).toContain('Coxinha')
+    expect(area?.textContent).toMatch(/R\$\s150,00/)
+    expect(area?.textContent).toContain('AB12CD34')
+    expect(area?.textContent).toContain('Cliente Teste')
+
+    fireEvent.click(botao)
+    expect(tituloNaImpressao).toBe('Orcamento-AB12CD34-PaoDaVila')
+    fireEvent(window, new Event('afterprint'))
+    expect(document.title).toBe('Painel Pedecerto')
   })
 })
