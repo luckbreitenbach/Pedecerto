@@ -12,19 +12,19 @@ import {
   buscarCatalogoPadaria,
   type PadariaCatalogo,
 } from '../lib/padarias'
-import { getSupabaseClient } from '../lib/supabase'
+import { chamarRpcPublica } from '../lib/restPublico'
 import { PadariaPage } from './PadariaPage'
 
 vi.mock('../lib/padarias', () => ({
   buscarCatalogoPadaria: vi.fn(),
 }))
 
-vi.mock('../lib/supabase', () => ({
-  getSupabaseClient: vi.fn(),
+vi.mock('../lib/restPublico', () => ({
+  chamarRpcPublica: vi.fn(),
 }))
 
 const mockBuscarCatalogo = vi.mocked(buscarCatalogoPadaria)
-const mockGetSupabase = vi.mocked(getSupabaseClient)
+const mockChamarRpc = vi.mocked(chamarRpcPublica)
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -669,9 +669,7 @@ describe('PadariaPage', () => {
         whatsapp: '(51) 99999-9999',
       },
     })
-    mockGetSupabase.mockReturnValue({
-      rpc: vi.fn().mockResolvedValue({ error: null }),
-    } as never)
+    mockChamarRpc.mockResolvedValue(undefined)
     renderPadariaPage()
     await calcularPedidoSimples()
 
@@ -686,9 +684,7 @@ describe('PadariaPage', () => {
   })
 
   it('does not show WhatsApp for a missing or fixed bakery number', async () => {
-    mockGetSupabase.mockReturnValue({
-      rpc: vi.fn().mockResolvedValue({ error: null }),
-    } as never)
+    mockChamarRpc.mockResolvedValue(undefined)
 
     mockBuscarCatalogo.mockResolvedValue(catalogo)
     const { unmount } = renderPadariaPage()
@@ -719,9 +715,7 @@ describe('PadariaPage', () => {
 
   it('offers manual copy when the Clipboard API fails', async () => {
     mockBuscarCatalogo.mockResolvedValue(catalogo)
-    mockGetSupabase.mockReturnValue({
-      rpc: vi.fn().mockResolvedValue({ error: null }),
-    } as never)
+    mockChamarRpc.mockResolvedValue(undefined)
     vi.stubGlobal('navigator', {
       ...navigator,
       clipboard: {
@@ -743,9 +737,7 @@ describe('PadariaPage', () => {
 
   it('mostra imprimir na tela de sucesso com os mesmos itens e total da tela', async () => {
     mockBuscarCatalogo.mockResolvedValue(catalogo)
-    mockGetSupabase.mockReturnValue({
-      rpc: vi.fn().mockResolvedValue({ error: null }),
-    } as never)
+    mockChamarRpc.mockResolvedValue(undefined)
     document.title = 'Pedecerto'
     let tituloNaImpressao = ''
     vi.spyOn(window, 'print').mockImplementation(() => {

@@ -1,4 +1,4 @@
-import { getSupabaseClient } from './supabase'
+import { buscarPublico } from './restPublico'
 import type { Categoria, Database } from './database.types'
 import { rotulosCategoria } from './rotulos'
 
@@ -101,16 +101,40 @@ export function criarCatalogoFicticio(): PadariaCatalogo {
 }
 
 export async function listarPadarias(): Promise<Padaria[]> {
-  const { data, error } = await getSupabaseClient()
-    .from('padarias')
-    .select('id, nome, slug, whatsapp')
-    .order('nome')
-
-  if (error) {
-    throw new Error(`Não foi possível carregar as padarias: ${error.message}`)
+  try {
+    return await buscarPublico<Padaria[]>('padarias', {
+      select: 'id,nome,slug,whatsapp',
+      order: 'nome.asc',
+    })
+  } catch (erro) {
+    throw new Error(
+      `Não foi possível carregar as padarias: ${erro instanceof Error ? erro.message : String(erro)}`,
+    )
   }
+}
 
-  return data
+type ProdutoComPadaria = ProdutoPublico & { padarias?: unknown }
+type RegraComPadaria = RegraConsumo & { padarias?: unknown }
+
+function semPadariaEmbutida<T extends { padarias?: unknown }>(linhas: T[]): T[] {
+  return linhas.map(({ padarias: _padarias, ...resto }) => resto as T)
+}
+
+const catalogosPrefetch = new Map<string, Promise<PadariaCatalogo | null>>()
+
+/**
+ * Começa a buscar o catálogo antes de a página do cliente montar
+ * (chamado na entrada do app, em paralelo com o download/parse dos
+ * chunks). A primeira chamada de `buscarCatalogoPadaria` com o mesmo
+ * slug reaproveita a promessa; tentativas seguintes buscam de novo.
+ */
+export function prefetchCatalogoPadaria(slug: string): void {
+  if (slug === 'ficticia' || catalogosPrefetch.has(slug)) return
+  const promessa = buscarCatalogoPadaria(slug)
+  // Evita rejeição não tratada se a página nunca consumir o prefetch;
+  // quem consumir continua vendo o erro pela promessa original.
+  promessa.catch(() => undefined)
+  catalogosPrefetch.set(slug, promessa)
 }
 
 export async function buscarCatalogoPadaria(
@@ -120,53 +144,67 @@ export async function buscarCatalogoPadaria(
     return criarCatalogoFicticio()
   }
 
-  const supabase = getSupabaseClient()
-  const { data: padaria, error: erroPadaria } = await supabase
-    .from('padarias')
-    .select('id, nome, slug, whatsapp')
-    .eq('slug', slug)
-    .maybeSingle()
-
-  if (erroPadaria) {
-    throw new Error(`Não foi possível carregar a padaria: ${erroPadaria.message}`)
+  const prefetch = catalogosPrefetch.get(slug)
+  if (prefetch) {
+    catalogosPrefetch.delete(slug)
+    return prefetch
   }
 
+  // As três leituras públicas vão em paralelo: produtos e regras são
+  // filtrados pelo slug da padaria (join `padarias!inner`), sem esperar
+  // a consulta da padaria terminar para descobrir o id. Mesmas tabelas,
+  // colunas e RLS de antes; só muda o transporte (fetch, sem supabase-js)
+  // e o fato de não haver cascata de duas rodadas de rede.
+  const [resultadoPadaria, resultadoProdutos, resultadoRegras] =
+    await Promise.allSettled([
+      buscarPublico<Padaria[]>('padarias', {
+        select: 'id,nome,slug,whatsapp',
+        slug: `eq.${slug}`,
+        limit: '1',
+      }),
+      buscarPublico<ProdutoComPadaria[]>('produtos', {
+        select: 'id,nome,categoria,rendimento,passo,preco,ativo,padarias!inner(slug)',
+        'padarias.slug': `eq.${slug}`,
+        ativo: 'eq.true',
+        order: 'categoria.asc,nome.asc',
+      }),
+      buscarPublico<RegraComPadaria[]>('regras_consumo', {
+        select: 'id,padaria_id,tipo_evento,rotulo,categoria,fator_adulto_sem_refeicao,fator_adulto_com_refeicao,padarias!inner(slug)',
+        'padarias.slug': `eq.${slug}`,
+        order: 'tipo_evento.asc,categoria.asc',
+      }),
+    ])
+
+  if (resultadoPadaria.status === 'rejected') {
+    const erro: unknown = resultadoPadaria.reason
+    throw new Error(
+      `Não foi possível carregar a padaria: ${erro instanceof Error ? erro.message : String(erro)}`,
+    )
+  }
+
+  const padaria = resultadoPadaria.value[0]
   if (!padaria) {
     return null
   }
 
-  const [resultadoProdutos, resultadoRegras] = await Promise.all([
-    supabase
-      .from('produtos')
-      .select('id, nome, categoria, rendimento, passo, preco, ativo')
-      .eq('padaria_id', padaria.id)
-      .eq('ativo', true)
-      .order('categoria')
-      .order('nome'),
-    supabase
-      .from('regras_consumo')
-      .select('id, padaria_id, tipo_evento, rotulo, categoria, fator_adulto_sem_refeicao, fator_adulto_com_refeicao')
-      .eq('padaria_id', padaria.id)
-      .order('tipo_evento')
-      .order('categoria'),
-  ])
-
-  if (resultadoProdutos.error) {
+  if (resultadoProdutos.status === 'rejected') {
+    const erro: unknown = resultadoProdutos.reason
     throw new Error(
-      `Não foi possível carregar os produtos: ${resultadoProdutos.error.message}`,
+      `Não foi possível carregar os produtos: ${erro instanceof Error ? erro.message : String(erro)}`,
     )
   }
 
-  if (resultadoRegras.error) {
+  if (resultadoRegras.status === 'rejected') {
+    const erro: unknown = resultadoRegras.reason
     throw new Error(
-      `Não foi possível carregar as regras de consumo: ${resultadoRegras.error.message}`,
+      `Não foi possível carregar as regras de consumo: ${erro instanceof Error ? erro.message : String(erro)}`,
     )
   }
 
   return {
     padaria,
-    produtos: resultadoProdutos.data,
-    regras: resultadoRegras.data,
+    produtos: semPadariaEmbutida(resultadoProdutos.value),
+    regras: semPadariaEmbutida(resultadoRegras.value),
   }
 }
 

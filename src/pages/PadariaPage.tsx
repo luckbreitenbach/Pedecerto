@@ -36,7 +36,7 @@ import { BotaoBaixarPdfOrcamento } from '../components/BotaoBaixarPdfOrcamento'
 import { BotaoImprimirOrcamento } from '../components/BotaoImprimirOrcamento'
 import { montarModeloOrcamento } from '../lib/modeloOrcamento'
 import { rotularTipoEvento, rotulosCategoria } from '../lib/rotulos'
-import { getSupabaseClient } from '../lib/supabase'
+import { chamarRpcPublica } from '../lib/restPublico'
 import { formatarProtocolo } from '../lib/pedidos'
 import {
   montarLinkWhatsApp,
@@ -534,8 +534,7 @@ function ConteudoPadaria({ slug }: { slug: string }) {
         typeof crypto.randomUUID === 'function'
           ? crypto.randomUUID()
           : `00000000-0000-4000-8000-${Date.now().toString().padStart(12, '0')}`
-      const supabase = getSupabaseClient()
-      const { error } = await supabase.rpc('criar_orcamento', {
+      await chamarRpcPublica('criar_orcamento', {
         p_id: id,
         p_slug: estado.catalogo.padaria.slug,
         p_tipo_evento: formulario.dados.tipo_evento,
@@ -549,7 +548,6 @@ function ConteudoPadaria({ slug }: { slug: string }) {
           quantidade: item.quantidade,
         })),
       })
-      if (error) throw new Error(error.message)
 
       setPedidoSalvo({
         id,

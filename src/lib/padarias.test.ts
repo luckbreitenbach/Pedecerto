@@ -1,15 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buscarCatalogoPadaria, criarCatalogoFicticio } from './padarias'
-import { getSupabaseClient } from './supabase'
-
-vi.mock('./supabase', () => ({
-  getSupabaseClient: vi.fn(),
-}))
-
-const mockGetSupabase = vi.mocked(getSupabaseClient)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubEnv('VITE_SUPABASE_URL', 'https://exemplo.supabase.co')
+  vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'chave-anon-de-teste')
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 describe('catálogo fictício', () => {
@@ -31,72 +31,52 @@ describe('catálogo fictício', () => {
   })
 
   it('integra regras atualizadas do Supabase com rótulo e fator para o cliente', async () => {
-    const padariaQuery = {
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      maybeSingle: vi.fn().mockResolvedValue({
-        data: {
-          id: 'padaria-piloto',
-          nome: 'Padaria Piloto',
-          slug: 'piloto',
-          whatsapp: null,
-        },
-        error: null,
+    const chamadas: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        chamadas.push(url)
+        const corpo = url.includes('/rest/v1/padarias')
+          ? [
+              {
+                id: 'padaria-piloto',
+                nome: 'Padaria Piloto',
+                slug: 'piloto',
+                whatsapp: null,
+              },
+            ]
+          : url.includes('/rest/v1/produtos')
+            ? [
+                {
+                  id: 'produto-salgado',
+                  nome: 'Coxinha',
+                  categoria: 'salgado',
+                  rendimento: 10,
+                  passo: 0.5,
+                  preco: 75,
+                  ativo: true,
+                  padarias: { slug: 'piloto' },
+                },
+              ]
+            : [
+                {
+                  id: 'regra-churrasco',
+                  padaria_id: 'padaria-piloto',
+                  tipo_evento: 'churrasco_corporativo',
+                  rotulo: 'Churrasco corporativo',
+                  categoria: 'salgado',
+                  fator_adulto_sem_refeicao: 21,
+                  fator_adulto_com_refeicao: 14,
+                  padarias: { slug: 'piloto' },
+                },
+              ]
+        return {
+          ok: true,
+          status: 200,
+          json: async () => corpo,
+        } as Response
       }),
-    }
-    const produtosQuery = {
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      order: vi.fn(),
-    }
-    produtosQuery.order
-      .mockReturnValueOnce(produtosQuery)
-      .mockResolvedValueOnce({
-        data: [
-          {
-            id: 'produto-salgado',
-            nome: 'Coxinha',
-            categoria: 'salgado',
-            rendimento: 10,
-            passo: 0.5,
-            preco: 75,
-            ativo: true,
-          },
-        ],
-        error: null,
-      })
-    const regrasQuery = {
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      order: vi.fn().mockReturnThis(),
-      then: undefined as unknown,
-    }
-    const regrasFinalQuery = Promise.resolve({
-      data: [
-        {
-          id: 'regra-churrasco',
-          padaria_id: 'padaria-piloto',
-          tipo_evento: 'churrasco_corporativo',
-          rotulo: 'Churrasco corporativo',
-          categoria: 'salgado',
-          fator_adulto_sem_refeicao: 21,
-          fator_adulto_com_refeicao: 14,
-        },
-      ],
-      error: null,
-    })
-    regrasQuery.order
-      .mockReturnValueOnce(regrasQuery)
-      .mockReturnValueOnce(regrasFinalQuery)
-
-    const supabase = {
-      from: vi.fn((tabela: string) => {
-        if (tabela === 'padarias') return padariaQuery
-        if (tabela === 'produtos') return produtosQuery
-        return regrasQuery
-      }),
-    }
-    mockGetSupabase.mockReturnValue(supabase as never)
+    )
 
     const catalogo = await buscarCatalogoPadaria('piloto')
 
@@ -106,8 +86,30 @@ describe('catálogo fictício', () => {
       rotulo: 'Churrasco corporativo',
       fator_adulto_sem_refeicao: 21,
     })
-    expect(regrasQuery.select).toHaveBeenCalledWith(
-      'id, padaria_id, tipo_evento, rotulo, categoria, fator_adulto_sem_refeicao, fator_adulto_com_refeicao',
+    // O join embutido não vaza para o modelo usado pela página.
+    expect(catalogo?.produtos[0]).not.toHaveProperty('padarias')
+    expect(catalogo?.regras[0]).not.toHaveProperty('padarias')
+    // Três leituras públicas em paralelo, filtradas pelo slug.
+    expect(chamadas).toHaveLength(3)
+    const regrasUrl = chamadas.find((url) => url.includes('regras_consumo'))
+    expect(decodeURIComponent(regrasUrl ?? '')).toContain(
+      'select=id,padaria_id,tipo_evento,rotulo,categoria,fator_adulto_sem_refeicao,fator_adulto_com_refeicao,padarias!inner(slug)',
     )
+    expect(decodeURIComponent(regrasUrl ?? '')).toContain(
+      'padarias.slug=eq.piloto',
+    )
+  })
+
+  it('retorna null para slug inexistente', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [],
+      }) as unknown as Response),
+    )
+
+    await expect(buscarCatalogoPadaria('nao-existe')).resolves.toBeNull()
   })
 })

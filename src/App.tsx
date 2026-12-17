@@ -1,7 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/AppLayout'
-import { HomePage } from './pages/HomePage'
 
 const AdminLoginPage = lazy(() =>
   import('./pages/AdminLoginPage').then(({ AdminLoginPage }) => ({
@@ -25,6 +24,11 @@ const AdminPage = lazy(() =>
   })),
 )
 
+const HomePage = lazy(() =>
+  import('./pages/HomePage').then(({ HomePage }) => ({
+    default: HomePage,
+  })),
+)
 const PadariaPage = lazy(() =>
   import('./pages/PadariaPage').then(({ PadariaPage }) => ({
     default: PadariaPage,

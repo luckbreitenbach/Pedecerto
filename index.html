@@ -20,8 +20,27 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Padaria Calc | Orçamento para eventos</title>
   </head>
-  <body>
-    <div id="root"></div>
+  <body style="margin: 0; background: #0f172a">
+    <!-- Esqueleto inicial: pinta antes do JS baixar/executar e é
+         substituído pelo React ao montar. Espelha o estado de
+         carregamento da página do cliente para não gerar CLS. -->
+    <div id="root">
+      <div
+        aria-hidden="true"
+        style="min-height: 100vh; background: #0f172a; color: #f1f5f9; font-family: system-ui, sans-serif; padding: 2rem 1rem; box-sizing: border-box"
+      >
+        <div style="max-width: 42rem; margin: 0 auto">
+          <p style="margin: 0 0 1.5rem; font-weight: 600; color: #38bdf8">Início</p>
+          <h1 style="margin: 1.5rem 0 0; font-size: 1.875rem; line-height: 2.25rem">Carregando</h1>
+          <p style="margin: 0.5rem 0 0; color: #cbd5e1">Aguarde um instante.</p>
+          <div style="margin-top: 1.5rem; display: grid; gap: 1rem">
+            <div style="height: 7rem; border-radius: 1rem; background: rgba(51, 65, 85, 0.7)"></div>
+            <div style="height: 4rem; border-radius: 1rem; background: rgba(51, 65, 85, 0.7)"></div>
+            <div style="height: 4rem; border-radius: 1rem; background: rgba(51, 65, 85, 0.7)"></div>
+          </div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

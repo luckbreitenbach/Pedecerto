@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { BotaoBaixarPdfOrcamento } from '../../components/BotaoBaixarPdfOrcamento'
-import { BotaoImprimirOrcamento } from '../../components/BotaoImprimirOrcamento'
+const AcoesDocumentoOrcamento = lazy(() =>
+  import('../../components/AcoesDocumentoOrcamento').then(
+    ({ AcoesDocumentoOrcamento }) => ({ default: AcoesDocumentoOrcamento }),
+  ),
+)
 import type { Categoria } from '../../lib/database.types'
 import { formatarMoeda } from '../../lib/formatacao'
-import { montarModeloOrcamento } from '../../lib/modeloOrcamento'
 import { formatarDataPedido, formatarProtocolo } from '../../lib/pedidos'
 import { rotularTipoEvento, rotulosCategoria } from '../../lib/rotulos'
 import { getSupabaseClient } from '../../lib/supabase'
@@ -214,7 +216,7 @@ export function PedidoDetalhePage({
   // Documento para impressão com os dados do pedido já lidos nesta página;
   // itens_orcamento não guarda preço unitário, então ele é derivado do
   // subtotal salvo. A duração não é salva e fica fora do documento.
-  const modeloDocumento = montarModeloOrcamento({
+  const entradaDocumento = {
     id: pedido.id,
     padaria: { nome: padariaNome, whatsapp: padariaWhatsapp },
     emitidoEm: pedido.criado_em,
@@ -236,7 +238,7 @@ export function PedidoDetalhePage({
       nome: pedido.nome_cliente,
       contato: pedido.contato_cliente,
     },
-  })
+  }
 
   return (
     <section>
@@ -350,16 +352,14 @@ export function PedidoDetalhePage({
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-700 bg-[#1E293B] p-5">
         <p className="text-xl font-bold">Total: {formatarMoeda(pedido.total)}</p>
-        <div className="flex flex-wrap gap-3">
-          <BotaoImprimirOrcamento
-            modelo={modeloDocumento}
-            className="min-h-12 rounded-lg border border-[#38BDF8] px-4 font-semibold text-[#38BDF8] transition hover:bg-slate-800"
+        <Suspense fallback={null}>
+          <AcoesDocumentoOrcamento
+            entrada={entradaDocumento}
+            className="flex flex-wrap gap-3"
+            classNameImprimir="min-h-12 rounded-lg border border-[#38BDF8] px-4 font-semibold text-[#38BDF8] transition hover:bg-slate-800"
+            classNameBaixar="min-h-12 rounded-lg border border-slate-500 px-4 font-semibold text-slate-100 transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-70"
           />
-          <BotaoBaixarPdfOrcamento
-            modelo={modeloDocumento}
-            className="min-h-12 rounded-lg border border-slate-500 px-4 font-semibold text-slate-100 transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-70"
-          />
-        </div>
+        </Suspense>
       </div>
     </section>
   )
